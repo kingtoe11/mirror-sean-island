@@ -1,0 +1,30 @@
+{
+  "name": "Mirror Sean: 370-Day Island",
+  "short_name": "Mirror Sean",
+  "description": "A real-time 370-day competition against autonomous Mirror Sean on a vibrant 2.5D isometric island.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0FA3B8",
+  "theme_color": "#4F5B31",
+  "icons": [
+    {
+      "src": "icons/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
