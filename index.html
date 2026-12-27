@@ -185,10 +185,12 @@
 
         <!-- Export / Import Backup -->
         <div class="sync-card">
-          <div class="sync-title">Backup &amp; Device Sync (JSON)</div>
-          <p class="tiny-note">Saves automatically to localStorage. Export JSON to sync between iPhone and desktop. Mirror Sean remains strictly read-only.</p>
+          <div class="sync-title">Backup &amp; Device Sync</div>
+          <p class="tiny-note" id="ledger-save-status">✓ Auto-saving to localStorage + IndexedDB on this device.</p>
+          <p class="tiny-note" style="margin-top:4px;">Tip: On iPhone, Safari and your Home Screen icon keep separate storage — log inside your Home Screen app, or tap <strong>Copy Sync Link</strong> to transfer progress across devices.</p>
           <div class="sync-btns">
-            <button id="btn-export-json" class="btn-primary-sm" type="button">Export JSON</button>
+            <button id="btn-sync-link" class="btn-primary-sm" type="button">Copy Sync Link</button>
+            <button id="btn-export-json" class="btn-outline-sm" type="button">Export JSON</button>
             <button id="btn-copy-json" class="btn-outline-sm" type="button">Copy JSON</button>
             <label class="btn-outline-sm file-btn">
               Import File

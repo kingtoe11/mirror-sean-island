@@ -24,7 +24,7 @@
     simState: null,
     ledgerEval: null,
     activeSpeaker: 'mirror', // 'mirror' | 'tutor:<pillarId>'
-    chatThreads: { mirror: [] },
+    chatThreads: Ledger.loadChatThreads() || { mirror: [] },
     chatChipsBySpeaker: {},
     lastCheckInBySpeaker: {}
   };
@@ -376,6 +376,7 @@
       ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     });
     if (thread.length > 40) thread.shift();
+    Ledger.saveChatThreads(state.chatThreads);
     renderChatMessages();
     if (chips) {
       state.chatChipsBySpeaker[key] = chips;
@@ -596,6 +597,23 @@
       card.appendChild(actions);
       formsWrap.appendChild(card);
     });
+
+    // Update Save Status Indicator so Sean always sees confirmed durable storage
+    const saveEl = $('ledger-save-status');
+    if (saveEl) {
+      const st = Ledger.getStorageStatus();
+      if (st.error) {
+        saveEl.textContent = `⚠️ ${st.error}`;
+        saveEl.style.color = '#B91C1C';
+      } else if (st.lastSavedAt) {
+        const tStr = new Date(st.lastSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        saveEl.textContent = `✓ Saved on this device (${state.ledger.logs.length} logs · last saved ${tStr})`;
+        saveEl.style.color = '#3A4423';
+      } else {
+        saveEl.textContent = '✓ Auto-saving to localStorage + IndexedDB on this device.';
+        saveEl.style.color = '#5F684F';
+      }
+    }
 
     // Recent Logs History
     const hist = $('ledger-history');
@@ -854,7 +872,23 @@
       showToast('Switched to offline grounded mode');
     });
 
-    // Ledger JSON Export / Import
+    // Ledger Sync Link & JSON Export / Import
+    $('btn-sync-link').addEventListener('click', function () {
+      const link = Ledger.buildSyncUrl(state.ledger);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(
+          function () {
+            showToast('Sync link copied! Open it on another device/browser');
+          },
+          function () {
+            showToast('Copy failed — use Export JSON instead');
+          }
+        );
+      } else {
+        showToast('Clipboard unavailable — use Export JSON');
+      }
+    });
+
     $('btn-export-json').addEventListener('click', function () {
       const json = Ledger.exportJson(state.ledger);
       const blob = new Blob([json], { type: 'application/json' });
@@ -982,8 +1016,29 @@
     });
 
     bindUiEvents();
+
+    // Check if opened with a 1-tap #sync=... transfer link
+    if (window.location.hash && window.location.hash.indexOf('#sync=') === 0) {
+      const imported = Ledger.parseSyncHash(window.location.hash);
+      if (imported) {
+        state.ledger = imported;
+        if (history.replaceState) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        showToast(`Synced ${imported.logs.length} ledger entries!`);
+      }
+    }
+
     refreshState();
     renderer.start();
+
+    // Async backup recovery (restores from IndexedDB or CacheStorage if iOS cleared localStorage)
+    Ledger.hydrateFromBackups(state.ledger).then(function (restored) {
+      if (restored) {
+        state.ledger = restored;
+        refreshState();
+      }
+    });
 
     // Real-time deterministic catch-up tick every 15 seconds (and on tab visibility resume!)
     setInterval(function () {
@@ -992,8 +1047,24 @@
       }
     }, 15000);
 
+    // Flush storage on iOS background/close so inputs never get dropped
+    window.addEventListener('pagehide', function () {
+      Ledger.save(state.ledger);
+      Ledger.saveChatThreads(state.chatThreads);
+    });
+
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && !state.previewMode) {
+      if (document.hidden) {
+        Ledger.save(state.ledger);
+        Ledger.saveChatThreads(state.chatThreads);
+      } else if (!state.previewMode) {
+        refreshState();
+      }
+    });
+
+    window.addEventListener('storage', function (e) {
+      if (e.key === 'mirror_sean_370_user_ledger_v1') {
+        state.ledger = Ledger.load();
         refreshState();
       }
     });

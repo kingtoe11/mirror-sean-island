@@ -8,6 +8,19 @@
 
   const MirrorIsland = (global.MirrorIsland = global.MirrorIsland || {});
   const STORAGE_KEY = 'mirror_sean_370_user_ledger_v1';
+  const CHAT_STORAGE_KEY = 'mirror_sean_370_chat_v1';
+  const IDB_NAME = 'mirror_sean_370_db';
+  const IDB_STORE = 'kv';
+  const DATA_CACHE_NAME = 'mirror-sean-user-data-v1';
+  const DATA_CACHE_URL = './__mirror_sean_ledger_backup.json';
+
+  let storageStatus = {
+    localStorageOk: true,
+    indexedDbOk: false,
+    cacheStorageOk: false,
+    lastSavedAt: null,
+    error: null
+  };
 
   // Target denominators calibrated for a full 370-day year (mirroring Mirror Sean's 100% targets)
   const TARGETS = {
@@ -130,22 +143,248 @@
     }).length;
   }
 
+  // --- Triple-Backed Durable Persistence (localStorage + IndexedDB + CacheStorage) ---
+  function openIdb() {
+    return new Promise(function (resolve, reject) {
+      if (!global.indexedDB) {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      try {
+        const req = global.indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = function () {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = function () {
+          resolve(req.result);
+        };
+        req.onerror = function () {
+          reject(req.error || new Error('IDB open error'));
+        };
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  function idbSet(key, value) {
+    return openIdb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(value, key);
+          tx.oncomplete = function () {
+            storageStatus.indexedDbOk = true;
+            resolve(true);
+          };
+          tx.onerror = function () {
+            reject(tx.error || new Error('IDB write error'));
+          };
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+  }
+
+  function idbGet(key) {
+    return openIdb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = function () {
+            storageStatus.indexedDbOk = true;
+            resolve(req.result || null);
+          };
+          req.onerror = function () {
+            reject(req.error || new Error('IDB read error'));
+          };
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+  }
+
+  function cacheBackupWrite(jsonStr) {
+    if (!global.caches) return Promise.resolve(false);
+    return global.caches
+      .open(DATA_CACHE_NAME)
+      .then(function (cache) {
+        return cache.put(
+          DATA_CACHE_URL,
+          new Response(jsonStr, { headers: { 'Content-Type': 'application/json' } })
+        );
+      })
+      .then(function () {
+        storageStatus.cacheStorageOk = true;
+        return true;
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
+  function cacheBackupRead() {
+    if (!global.caches) return Promise.resolve(null);
+    return global.caches
+      .open(DATA_CACHE_NAME)
+      .then(function (cache) {
+        return cache.match(DATA_CACHE_URL);
+      })
+      .then(function (res) {
+        return res ? res.json() : null;
+      })
+      .catch(function () {
+        return null;
+      });
+  }
+
+  function requestPersistentStorage() {
+    try {
+      if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persist().catch(function () {});
+      }
+    } catch (e) {}
+  }
+
+  function pickNewestLedger(a, b) {
+    if (!a && !b) return null;
+    if (!a) return b;
+    if (!b) return a;
+    const logsA = Array.isArray(a.logs) ? a.logs.length : 0;
+    const logsB = Array.isArray(b.logs) ? b.logs.length : 0;
+    const tsA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+    const tsB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+    if (tsB > tsA) return b;
+    if (tsA > tsB) return a;
+    return logsB > logsA ? b : a;
+  }
+
   function loadLedger() {
     try {
       const str = global.localStorage.getItem(STORAGE_KEY);
+      storageStatus.localStorageOk = true;
       if (!str) return createEmptyLedger();
-      return sanitizeLedger(JSON.parse(str));
+      const clean = sanitizeLedger(JSON.parse(str));
+      storageStatus.lastSavedAt = clean.updatedAt;
+      return clean;
     } catch (e) {
+      storageStatus.localStorageOk = false;
+      storageStatus.error = 'localStorage blocked (Private Browsing?)';
       return createEmptyLedger();
     }
   }
 
   function saveLedger(ledger) {
+    const jsonStr = JSON.stringify(ledger);
+    let lsOk = false;
     try {
-      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(ledger));
+      global.localStorage.setItem(STORAGE_KEY, jsonStr);
+      // Read-back verification so we catch Safari Private Mode / silent failure immediately
+      const verify = global.localStorage.getItem(STORAGE_KEY);
+      lsOk = Boolean(verify && verify.length >= 20);
+      storageStatus.localStorageOk = lsOk;
+      if (lsOk) storageStatus.error = null;
     } catch (e) {
-      // Ignore storage quota issues gracefully
+      storageStatus.localStorageOk = false;
+      storageStatus.error = 'Storage blocked — turn off Private Browsing or export JSON backup';
     }
+
+    storageStatus.lastSavedAt = ledger.updatedAt || new Date().toISOString();
+
+    // Mirror asynchronously to IndexedDB & CacheStorage (survives iOS PWA restarts!)
+    idbSet(STORAGE_KEY, ledger).catch(function () {});
+    cacheBackupWrite(jsonStr);
+    return lsOk;
+  }
+
+  /**
+   * Async recovery on startup: checks IndexedDB & CacheStorage in case iOS cleared localStorage,
+   * and returns the newest non-empty ledger if one is found.
+   */
+  function hydrateFromBackups(currentLedger) {
+    requestPersistentStorage();
+    return Promise.all([
+      idbGet(STORAGE_KEY).catch(function () { return null; }),
+      cacheBackupRead().catch(function () { return null; })
+    ]).then(function (results) {
+      const idbVal = results[0] ? sanitizeLedger(results[0]) : null;
+      const cacheVal = results[1] ? sanitizeLedger(results[1]) : null;
+      let best = currentLedger;
+      best = pickNewestLedger(best, idbVal);
+      best = pickNewestLedger(best, cacheVal);
+
+      const changed =
+        best &&
+        best !== currentLedger &&
+        ((best.updatedAt && best.updatedAt !== currentLedger.updatedAt) ||
+          (best.logs.length > currentLedger.logs.length));
+
+      if (changed) {
+        saveLedger(best);
+        return best;
+      }
+      // If currentLedger has data but backups were missing, seed backups now
+      if (currentLedger && currentLedger.logs.length > 0 && (!idbVal || !cacheVal)) {
+        saveLedger(currentLedger);
+      }
+      return null;
+    });
+  }
+
+  // Persist chat threads so conversations with Mirror Sean & Tutors survive reopening
+  function loadChatThreads() {
+    try {
+      const raw = global.localStorage.getItem(CHAT_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveChatThreads(threads) {
+    try {
+      global.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(threads));
+    } catch (e) {}
+    idbSet(CHAT_STORAGE_KEY, threads).catch(function () {});
+  }
+
+  // Encode/decode compact URL hash sync (#sync=...) for instant 1-tap Safari -> Home Screen or PC -> iPhone transfer
+  function buildSyncUrl(ledger) {
+    const json = JSON.stringify(ledger);
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    const b64 = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    return `${global.location.origin}${global.location.pathname}#sync=${b64}`;
+  }
+
+  function parseSyncHash(hash) {
+    if (!hash || hash.indexOf('#sync=') !== 0) return null;
+    try {
+      let b64 = hash.slice(6).replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const json = new TextDecoder().decode(bytes);
+      const clean = sanitizeLedger(JSON.parse(json));
+      saveLedger(clean);
+      return clean;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function getStorageStatus() {
+    return Object.assign({}, storageStatus);
   }
 
   /**
@@ -486,6 +725,12 @@
   MirrorIsland.Ledger = {
     load: loadLedger,
     save: saveLedger,
+    hydrateFromBackups: hydrateFromBackups,
+    loadChatThreads: loadChatThreads,
+    saveChatThreads: saveChatThreads,
+    buildSyncUrl: buildSyncUrl,
+    parseSyncHash: parseSyncHash,
+    getStorageStatus: getStorageStatus,
     evaluate: evaluateLedger,
     recordAction: recordAction,
     undoLogEntry: undoLogEntry,
