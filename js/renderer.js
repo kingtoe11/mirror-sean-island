@@ -85,6 +85,7 @@
     this.stationHitboxes = [];
     this.tutorHitboxes = [];
     this.seanHitbox = null;
+    this.lastSeanWorldPos = { x: 0, y: 0 };
 
     // Touch & pointer gesture state
     this.pointers = new Map();
@@ -198,8 +199,14 @@
   };
 
   IslandRenderer.prototype.focusOnMirrorSean = function () {
-    const zoom = this.width < 520 ? 0.95 : 1.18;
-    this.focusOnGrid(this.walker.x, this.walker.y, zoom);
+    const zoom = this.width < 520 ? 1.05 : 1.38;
+    if (this.lastSeanWorldPos) {
+      this.cam.targetX = this.lastSeanWorldPos.x;
+      this.cam.targetY = this.lastSeanWorldPos.y - 14;
+      this.cam.targetZoom = clamp(zoom, 0.16, 2.5);
+    } else {
+      this.focusOnGrid(this.walker.x, this.walker.y, zoom);
+    }
   };
 
   IslandRenderer.prototype.focusOnTutor = function (pillarId) {
@@ -216,17 +223,21 @@
 
   IslandRenderer.prototype.setSimulationState = function (simState, userPctByPillar) {
     const prevStation = this.simState ? this.simState.currentStationId : null;
+    const prevForced = this.simState ? this.simState.isActivityPreview : false;
     this.simState = simState;
     this.userPctByPillar = userPctByPillar || {};
 
-    if (simState && simState.currentStationId !== prevStation) {
+    if (simState && (simState.currentStationId !== prevStation || (simState.isActivityPreview && !prevForced))) {
+      const snapDirect = !prevStation || simState.isActivityPreview;
       if (simState.currentStationId === 'home_bed') {
         const bed = MirrorIsland.Simulation.HOME_BED_POS;
-        if (!prevStation) {
+        if (snapDirect) {
           this.walker.x = bed.x;
           this.walker.y = bed.y;
           this.walker.z = 0;
           this.walker.stationId = 'home_bed';
+          this.walker.waypointQueue = [];
+          this.walker.walking = false;
         } else {
           this.walker.waypointQueue = [
             { x: GRID_CENTER, y: GRID_CENTER },
@@ -238,11 +249,13 @@
           return p.id === simState.currentStationId;
         });
         if (targetPillar) {
-          if (!prevStation) {
+          if (snapDirect) {
             this.walker.x = targetPillar.gridPos.x + 1.1;
             this.walker.y = targetPillar.gridPos.y + 1.1;
             this.walker.z = this.getElevation(this.walker.x, this.walker.y);
             this.walker.stationId = targetPillar.id;
+            this.walker.waypointQueue = [];
+            this.walker.walking = false;
           } else {
             this._queueWalkToStation(targetPillar.id);
           }
@@ -697,8 +710,8 @@
     } else {
       w.walking = false;
       w.z = lerp(w.z, this.getElevation(w.x, w.y), 1 - Math.exp(-10 * dt));
-      // At night (sleeping in bed) or during an active struggle, Mirror Sean stays put!
-      if (this.simState && (this.simState.isSleeping || this.simState.activeStruggle)) {
+      // At night (sleeping in bed), in Dev Watch Activity preview, or during an active struggle, Mirror Sean stays put!
+      if (this.simState && (this.simState.isSleeping || this.simState.activeStruggle || this.simState.isActivityPreview)) {
         w.patrolTimer = 0;
         return;
       }
@@ -1313,6 +1326,9 @@
         const isMentoring = Boolean(
           sim && sim.activeStruggle && sim.activeStruggle.pillarId === p.id
         );
+        const isWorkingTogether = Boolean(
+          sim && !sim.isSleeping && !this.walker.walking && this.walker.stationId === p.id
+        );
         // When mentoring through a struggle, Older Sean steps right beside Mirror Sean!
         const tx = isMentoring ? p.gridPos.x + 0.1 : p.gridPos.x + tutor.offset.x;
         const ty = isMentoring ? p.gridPos.y + 1.8 : p.gridPos.y + tutor.offset.y;
@@ -1322,7 +1338,8 @@
           tutor: tutor,
           gx: tx,
           gy: ty,
-          isMentoring: isMentoring
+          isMentoring: isMentoring,
+          isWorkingTogether: isWorkingTogether
         });
       }
     }
@@ -1360,7 +1377,7 @@
       } else if (item.type === 'home_bed') {
         this._drawHomeBedCabin(ctx, item.gx, item.gy, sim, tod, isTuckedInBed);
       } else if (item.type === 'tutor') {
-        this._drawOlderSeanTutor(ctx, item.tutor, item.gx, item.gy, item.isMentoring);
+        this._drawOlderSeanTutor(ctx, item.tutor, item.gx, item.gy, item.isMentoring, item.isWorkingTogether);
       } else if (item.type === 'mirror_sean') {
         this._drawMirrorSean(ctx, sim, tod);
       }
@@ -1544,18 +1561,34 @@
       case 'social':
         this._drawSocialDistrict(ctx, pos.x, pos.y, stage, tod);
         break;
-      case 'health':
-        this._drawHealthDistrict(ctx, pos.x, pos.y, stage, tod);
+      case 'health': {
+        const squattingHere = Boolean(
+          sim &&
+            !sim.isSleeping &&
+            !this.walker.walking &&
+            this.walker.stationId === 'health' &&
+            sim.currentActivityId === 'squat_rack'
+        );
+        this._drawHealthDistrict(ctx, pos.x, pos.y, stage, tod, squattingHere);
         break;
+      }
       case 'golf':
         this._drawGolfDistrict(ctx, pos.x, pos.y, stage, tod);
         break;
       case 'mind':
         this._drawMindDistrict(ctx, pos.x, pos.y, stage, tod);
         break;
-      case 'expression':
-        this._drawExpressionDistrict(ctx, pos.x, pos.y, stage, tod);
+      case 'expression': {
+        const codingHere = Boolean(
+          sim &&
+            !sim.isSleeping &&
+            !this.walker.walking &&
+            this.walker.stationId === 'expression' &&
+            sim.currentActivityId === 'pc_coding'
+        );
+        this._drawExpressionDistrict(ctx, pos.x, pos.y, stage, tod, codingHere, isStruggling);
         break;
+      }
       case 'adventure':
         this._drawAdventureDistrict(ctx, pos.x, pos.y, stage, tod);
         break;
@@ -1633,8 +1666,8 @@
     }
   };
 
-  // --- 6 Multiverse Older-Sean Tutors (Distinct Chibi Mentors from Alternate Earths) ---
-  IslandRenderer.prototype._drawOlderSeanTutor = function (ctx, tutor, gx, gy, isMentoring) {
+  // --- 6 Multiverse Older-Sean Tutors (Distinct Chibi Mentors + Active Coaching Co-Animations!) ---
+  IslandRenderer.prototype._drawOlderSeanTutor = function (ctx, tutor, gx, gy, isMentoring, isWorkingTogether) {
     const gz = this.getElevation(gx, gy);
     const pos = this.isoToWorld(gx, gy, gz);
     if (!this.isVisibleWorld(pos.x, pos.y, 120)) return;
@@ -1650,12 +1683,15 @@
     const px = pos.x;
     const py = pos.y;
     const charScale = this.cam.zoom < 0.5 ? 1.4 : 1.18;
-    const bob = Math.sin(this.time * 2.4 + gx) * 1.1;
+    const active = Boolean(isMentoring || isWorkingTogether);
+    const bob = active ? Math.abs(Math.sin(this.time * 4.2 + gx)) * 2.2 : Math.sin(this.time * 2.4 + gx) * 1.1;
 
     // Golden multiverse mentor halo ring underfoot
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 3.0);
     ctx.strokeStyle = isMentoring
       ? `rgba(250, 204, 21, ${0.65 + pulse * 0.35})`
+      : active
+      ? `rgba(251, 191, 36, ${0.5 + pulse * 0.3})`
       : `rgba(251, 191, 36, ${0.35 + pulse * 0.25})`;
     ctx.lineWidth = isMentoring ? 3.2 : 2.0;
     ctx.beginPath();
@@ -1664,7 +1700,7 @@
 
     // If actively mentoring Mirror Sean through a struggle, draw warm golden guidance arc between them!
     if (isMentoring) {
-      const mPos = this.isoToWorld(this.walker.x, this.walker.y, this.walker.z);
+      const mPos = this.lastSeanWorldPos || this.isoToWorld(this.walker.x, this.walker.y, this.walker.z);
       ctx.save();
       ctx.strokeStyle = `rgba(250, 204, 21, ${0.55 + pulse * 0.35})`;
       ctx.lineWidth = 2.6;
@@ -1701,16 +1737,46 @@
     ctx.fillStyle = tutor.outfit.accent;
     ctx.fillRect(-2.5, -21, 5, 13);
 
-    // Arms (gesturing warmly when mentoring)
-    const gesture = isMentoring ? Math.sin(this.time * 5) * 3.5 : 0;
+    // Dynamic Tutor Coaching Arm Co-Animations!
+    let leftArmX = -11, leftArmY = -12;
+    let rightArmX = 11, rightArmY = -13;
+    if (active) {
+      if (tutor.id === 'health') {
+        // Coach Sean pumping stopwatch & clapping cadence
+        const clap = Math.sin(this.time * 7) * 4;
+        leftArmX = -9; leftArmY = -19 + clap;
+        rightArmX = 11; rightArmY = -20 - clap;
+      } else if (tutor.id === 'golf') {
+        // Scratch Sean demonstrating silky slow-tempo practice swing
+        const sw = Math.sin(this.time * 2.4);
+        leftArmX = -6 + sw * 6; leftArmY = -14 - Math.abs(sw) * 4;
+        rightArmX = 8 + sw * 5; rightArmY = -14 - Math.abs(sw) * 4;
+      } else if (tutor.id === 'expression') {
+        // Architect Sean sketching with glowing cyan holo-stylus
+        rightArmX = 13 + Math.sin(this.time * 5) * 3;
+        rightArmY = -20 + Math.cos(this.time * 5) * 3;
+      } else if (tutor.id === 'social') {
+        // Elder Sean gesturing warmly in conversation
+        const wave = Math.sin(this.time * 4.5) * 4;
+        leftArmX = -12; leftArmY = -16 + wave;
+        rightArmX = 12; rightArmY = -16 - wave;
+      } else if (tutor.id === 'adventure') {
+        // Nomad Sean pointing boldly toward horizon with compass
+        rightArmX = 14; rightArmY = -20 + Math.sin(this.time * 3) * 2;
+      } else if (tutor.id === 'mind') {
+        // Scholar Sean lifting steaming tea / gesturing gently over pages
+        rightArmX = 10; rightArmY = -17 + Math.sin(this.time * 2.6) * 2.5;
+      }
+    }
+
     ctx.strokeStyle = tutor.outfit.coat;
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-8, -19);
-    ctx.lineTo(-11, -12 + gesture);
+    ctx.lineTo(leftArmX, leftArmY);
     ctx.moveTo(8, -19);
-    ctx.lineTo(11, -13 - gesture);
+    ctx.lineTo(rightArmX, rightArmY);
     ctx.stroke();
 
     // Mature Older-Sean Head + subtle beard stubble
@@ -1719,65 +1785,81 @@
     ctx.arc(0, -29.5, 8.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // Silver-streaked / Salt-and-Pepper Beard Jawline
     ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
     ctx.beginPath();
     ctx.arc(0, -28.5, 8.4, 0.25, Math.PI - 0.25);
     ctx.fill();
 
-    // Silver / Salt-and-Pepper Older Hair
     ctx.fillStyle = tutor.outfit.hair;
     ctx.beginPath();
     ctx.arc(0, -31.5, 8.9, Math.PI * 0.92, Math.PI * 2.08);
     ctx.fill();
 
-    // Eyes
     ctx.fillStyle = '#1E1E24';
     ctx.beginPath();
     ctx.arc(-2.7, -29, 1.15, 0, Math.PI * 2);
     ctx.arc(2.7, -29, 1.15, 0, Math.PI * 2);
     ctx.fill();
 
-    // Signature Universe Prop!
+    // Signature Universe Prop + Coaching Micro-Effects!
     if (tutor.outfit.prop === 'headband') {
-      // Coach Sean's red Hyrox headband
       ctx.fillStyle = '#E63946';
       ctx.fillRect(-8.5, -34.5, 17, 2.6);
+      if (active) {
+        // Golden stopwatch in hand
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(rightArmX, rightArmY - 1, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (tutor.outfit.prop === 'glasses') {
-      // Scholar Sean's gold round spectacles
       ctx.strokeStyle = '#F59E0B';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(-2.8, -29, 2.5, 0, Math.PI * 2);
       ctx.arc(2.8, -29, 2.5, 0, Math.PI * 2);
       ctx.stroke();
+      if (active) {
+        // Warm curling tea steam above Scholar Sean's hand
+        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(rightArmX, rightArmY - 3);
+        ctx.quadraticCurveTo(rightArmX + 3, rightArmY - 9, rightArmX - 1, rightArmY - 14);
+        ctx.stroke();
+      }
     } else if (tutor.outfit.prop === 'club') {
-      // Scratch Sean's iron golf club
+      const clubAng = active ? Math.sin(this.time * 2.4) * 1.15 : 0.25;
+      const tipX = rightArmX + Math.sin(clubAng) * 15;
+      const tipY = rightArmY + Math.cos(clubAng) * 15;
       ctx.strokeStyle = '#E2E8F0';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(11, -13);
-      ctx.lineTo(15, 1);
+      ctx.moveTo(rightArmX, rightArmY);
+      ctx.lineTo(tipX, tipY);
       ctx.stroke();
       ctx.fillStyle = '#334155';
-      ctx.fillRect(14, -1, 4.5, 2.5);
+      ctx.fillRect(tipX - 2, tipY - 1, 4.5, 2.5);
     } else if (tutor.outfit.prop === 'stylus') {
-      // Architect Sean's glowing cyan holo-stylus
       ctx.strokeStyle = '#38BDF8';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(11, -14);
-      ctx.lineTo(15, -22);
+      ctx.moveTo(rightArmX, rightArmY);
+      ctx.lineTo(rightArmX + 4, rightArmY - 8);
       ctx.stroke();
+      if (active) {
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.arc(rightArmX + 6, rightArmY - 11 + Math.sin(this.time * 8) * 2, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (tutor.outfit.prop === 'cup') {
-      // Elder Sean's warm ceramic cup
       ctx.fillStyle = '#FAF7F0';
-      ctx.fillRect(9.5, -15, 4.5, 4.5);
+      ctx.fillRect(rightArmX - 2, rightArmY - 2, 4.5, 4.5);
     } else if (tutor.outfit.prop === 'compass') {
-      // Nomad Sean's golden compass
       ctx.fillStyle = '#F59E0B';
       ctx.beginPath();
-      ctx.arc(11.5, -13, 3, 0, Math.PI * 2);
+      ctx.arc(rightArmX, rightArmY, 3.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -1888,7 +1970,7 @@
 
     // If Mirror Sean is tucked in bed sleeping, draw his head resting peacefully on the pillow!
     if (isTuckedInBed) {
-      // Update Sean hitbox right on the bed so tapping wakes/inspects him!
+      this.lastSeanWorldPos = { x: x - 8, y: y - 10 };
       const sp = this.worldToScreen(x - 8, y - 14);
       this.seanHitbox = { x: sp.x, y: sp.y, r: Math.max(28, 34 * this.cam.zoom) };
 
@@ -2197,7 +2279,7 @@
   };
 
   // 2. HEALTH & HYROX DISTRICT (Northwest Quadrant — Cleanly Separated Olympic Track, Bleachers, Infield, Sauna & Erg Hall!)
-  IslandRenderer.prototype._drawHealthDistrict = function (ctx, x, y, stage, tod) {
+  IslandRenderer.prototype._drawHealthDistrict = function (ctx, x, y, stage, tod, squattingHere) {
     // Stage 5+ (70%): Clean 400m Terracotta Olympic Running Track circling the infield (zero clipping!)
     if (stage >= 5) {
       const trRx = stage >= 7 ? 285 : 235;
@@ -2305,22 +2387,25 @@
     ctx.lineTo(sqx - 2, sqy - 28);
     ctx.closePath();
     ctx.stroke();
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(sqx - 22, sqy - 14);
-    ctx.lineTo(sqx + 20, sqy - 32);
-    ctx.stroke();
-    ctx.fillStyle = '#E63946';
-    ctx.beginPath();
-    ctx.arc(sqx - 20, sqy - 15, 5.2, 0, Math.PI * 2);
-    ctx.arc(sqx + 18, sqy - 31, 5.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#3B82F6';
-    ctx.beginPath();
-    ctx.arc(sqx - 24, sqy - 13, 4.2, 0, Math.PI * 2);
-    ctx.arc(sqx + 22, sqy - 33, 4.2, 0, Math.PI * 2);
-    ctx.fill();
+    // Hide static racked barbell while Mirror Sean is physically squatting it off the J-cups!
+    if (!squattingHere) {
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(sqx - 22, sqy - 14);
+      ctx.lineTo(sqx + 20, sqy - 32);
+      ctx.stroke();
+      ctx.fillStyle = '#E63946';
+      ctx.beginPath();
+      ctx.arc(sqx - 20, sqy - 15, 5.2, 0, Math.PI * 2);
+      ctx.arc(sqx + 18, sqy - 31, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3B82F6';
+      ctx.beginPath();
+      ctx.arc(sqx - 24, sqy - 13, 4.2, 0, Math.PI * 2);
+      ctx.arc(sqx + 22, sqy - 33, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Stage 2+ (25%): Dedicated Pull-Up Rig cleanly on the RIGHT side of turf (x + 76)!
     if (stage >= 2) {
@@ -2822,7 +2907,7 @@
   };
 
   // 5. SELF-EXPRESSION / AI & ART CAMPUS (East Meadow — 4 Cleanly Separated Creative Wings Linked by Walkways!)
-  IslandRenderer.prototype._drawExpressionDistrict = function (ctx, x, y, stage, tod) {
+  IslandRenderer.prototype._drawExpressionDistrict = function (ctx, x, y, stage, tod, codingHere, isStruggling) {
     // Clean cobblestone campus walkways linking the 4 separate wings
     if (stage >= 3) {
       for (let s = 1; s <= 4; s++) {
@@ -2959,12 +3044,14 @@
     ctx.fillRect(x + 30, y - 2, 4, 10);
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(x + 6, y - 24, stage >= 2 ? 26 : 19, 14);
-    ctx.fillStyle = '#22D3EE';
+    const glitchScreen = codingHere && isStruggling && Math.sin(this.time * 12) > 0.2;
+    ctx.fillStyle = glitchScreen ? '#EF4444' : '#22D3EE';
     ctx.fillRect(x + 8, y - 22, stage >= 2 ? 22 : 15, 10);
     ctx.fillStyle = '#FAF7F0';
-    ctx.fillRect(x + 10, y - 20, 8, 1.8);
-    ctx.fillRect(x + 10, y - 17, 12, 1.8);
-    ctx.fillRect(x + 10, y - 14, 6, 1.8);
+    const scrollShift = codingHere ? Math.floor(this.time * 6) % 3 : 0;
+    ctx.fillRect(x + 10, y - 20 + scrollShift, 8, 1.8);
+    ctx.fillRect(x + 10, y - 17, codingHere ? 6 + (Math.floor(this.time * 9) % 8) : 12, 1.8);
+    ctx.fillRect(x + 10, y - 14 - (scrollShift > 1 ? 1 : 0), 6, 1.8);
     ctx.fillStyle = '#CBD5E1';
     ctx.fillRect(x + 10, y - 7, 14, 2.5);
 
@@ -3214,88 +3301,568 @@
     }
   };
 
-  // --- Autonomous Mirror Sean Character ---
-  IslandRenderer.prototype._drawMirrorSean = function (ctx) {
+  // --- Autonomous Mirror Sean Character + 12 Prop-Interactive Self-Improvement Animations ---
+  IslandRenderer.prototype._drawMirrorSean = function (ctx, sim) {
     const w = this.walker;
-    const pos = this.isoToWorld(w.x, w.y, w.z);
-    const bob = w.walking
-      ? Math.abs(Math.sin(this.time * 11)) * 5
-      : Math.sin(this.time * 3.2) * 1.4;
+    const t = this.time;
+    const activityId = !w.walking && sim ? sim.currentActivityId : null;
+    const isStruggling = Boolean(
+      sim && sim.activeStruggle && sim.activeStruggle.pillarId === w.stationId && !w.walking
+    );
 
-    const screenPt = this.worldToScreen(pos.x, pos.y - 20);
+    // Resolve Mirror Sean's live world position anchored directly to the prop he is using!
+    let basePos = this.isoToWorld(w.x, w.y, w.z);
+    let px = basePos.x;
+    let py = basePos.y;
+    let facing = w.facing;
+    let districtPos = null;
+    let districtStage = 0;
+
+    if (activityId && sim && w.stationId && w.stationId !== 'home_bed') {
+      const pDef = MirrorIsland.Simulation.PILLARS.find(function (p) { return p.id === w.stationId; });
+      if (pDef) {
+        const dGz = this.getElevation(pDef.gridPos.x, pDef.gridPos.y);
+        districtPos = this.isoToWorld(pDef.gridPos.x, pDef.gridPos.y, dGz);
+        districtStage = sim.pillars[pDef.id] ? sim.pillars[pDef.id].stage : 0;
+
+        if (activityId === 'squat_rack') {
+          px = districtPos.x - (districtStage >= 3 ? 72 : 22);
+          py = districtPos.y + 4;
+          facing = 1;
+        } else if (activityId === 'hyrox_sled') {
+          const speed = isStruggling ? 0.65 : 1.15;
+          const phase = 0.5 + 0.5 * Math.sin(t * speed);
+          px = districtPos.x - 32 + phase * 54;
+          py = districtPos.y + 20 - phase * 24;
+          facing = Math.cos(t * speed) >= 0 ? 1 : -1;
+        } else if (activityId === 'track_run') {
+          const runSpeed = isStruggling ? 0.55 : 0.95;
+          const ang = t * runSpeed;
+          const rx = districtStage >= 5 ? 285 : 74;
+          const ry = districtStage >= 5 ? 145 : 38;
+          px = districtPos.x + Math.cos(ang) * rx;
+          py = districtPos.y + Math.sin(ang) * ry;
+          facing = -Math.sin(ang) >= 0 ? 1 : -1;
+        } else if (activityId === 'golf_swing') {
+          px = districtPos.x - 24;
+          py = districtPos.y + 6;
+          facing = 1;
+        } else if (activityId === 'golf_putt') {
+          px = districtPos.x + 6;
+          py = districtPos.y - 2;
+          facing = 1;
+        } else if (activityId === 'pc_coding') {
+          px = districtPos.x + 17;
+          py = districtPos.y + 5;
+          facing = -1;
+        } else if (activityId === 'art_easel') {
+          px = districtPos.x - 16;
+          py = districtPos.y + 7;
+          facing = -1;
+        } else if (activityId === 'viet_study') {
+          px = districtPos.x + 2;
+          py = districtPos.y + 3;
+          facing = -1;
+        } else if (activityId === 'tea_reading') {
+          px = districtPos.x + 20;
+          py = districtPos.y + 6;
+          facing = -1;
+        } else if (activityId === 'social_talk') {
+          px = districtPos.x - 6;
+          py = districtPos.y + 12;
+          facing = -1;
+        } else if (activityId === 'social_garden') {
+          px = districtPos.x - 32;
+          py = districtPos.y + 9;
+          facing = -1;
+        } else if (activityId === 'firepit_build') {
+          px = districtPos.x - 24;
+          py = districtPos.y + 7;
+          facing = 1;
+        } else if (activityId === 'adventure_plan') {
+          px = districtPos.x + 26;
+          py = districtPos.y + 10;
+          facing = 1;
+        }
+      }
+    }
+
+    this.lastSeanWorldPos = { x: px, y: py };
+    const screenPt = this.worldToScreen(px, py - 20);
     this.seanHitbox = {
       x: screenPt.x,
       y: screenPt.y,
       r: Math.max(26, 32 * this.cam.zoom)
     };
 
-    const px = pos.x;
-    const py = pos.y;
-    // Slight scale boost when zoomed far out so Mirror Sean stays readable on the vast 7x island
     const charScale = this.cam.zoom < 0.5 ? 1.45 : 1.15;
 
-    const pulse = 0.5 + 0.5 * Math.sin(this.time * 3.5);
-    ctx.strokeStyle = `rgba(255, 240, 175, ${0.5 + pulse * 0.45})`;
+    // Subtle beacon ring underfoot
+    const pulse = 0.5 + 0.5 * Math.sin(t * 3.5);
+    ctx.strokeStyle = isStruggling
+      ? `rgba(251, 191, 36, ${0.55 + pulse * 0.4})`
+      : `rgba(255, 240, 175, ${0.5 + pulse * 0.45})`;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.ellipse(px, py + 2, (16 + pulse * 4) * charScale, (8 + pulse * 2) * charScale, 0, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Ground shadow
     ctx.fillStyle = 'rgba(20, 35, 18, 0.3)';
     ctx.beginPath();
     ctx.ellipse(px, py + 2, 10 * charScale, 5 * charScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Pre-character world-space moving props (e.g. Hyrox Push Sled being pushed!)
+    if (activityId === 'hyrox_sled') {
+      const sledX = px + facing * 17 * charScale;
+      const sledY = py - facing * 4 * charScale;
+      ctx.fillStyle = '#E63946';
+      ctx.fillRect(sledX - 9, sledY - 6, 18, 9);
+      ctx.strokeStyle = '#1E293B';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(sledX - 5, sledY - 6);
+      ctx.lineTo(sledX - 5, sledY - 21);
+      ctx.moveTo(sledX + 5, sledY - 6);
+      ctx.lineTo(sledX + 5, sledY - 21);
+      ctx.stroke();
+      // Turf dust puffs kicking behind heels
+      for (let d = 0; d < 3; d++) {
+        const dp = (t * 2.2 + d * 0.33) % 1;
+        ctx.fillStyle = `rgba(235, 230, 210, ${(1 - dp) * 0.6})`;
+        ctx.beginPath();
+        ctx.arc(px - facing * (8 + dp * 18), py + 2 - dp * 7, 2.5 + dp * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Track dust puffs behind shoes while jogging laps
+    if (activityId === 'track_run') {
+      for (let d = 0; d < 3; d++) {
+        const dp = (t * 2.8 + d * 0.33) % 1;
+        ctx.fillStyle = `rgba(245, 200, 175, ${(1 - dp) * 0.65})`;
+        ctx.beginPath();
+        ctx.arc(px - facing * (6 + dp * 16), py + 2 - dp * 6, 2.2 + dp * 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Compute dynamic pose variables based on active activity
+    let bob = 0;
+    let squatDrop = 0;
+    let lean = 0;
+    let stride = 0;
+    let lArm = { x: -10.5, y: -12 };
+    let rArm = { x: 10.5, y: -12 };
+
+    if (w.walking) {
+      bob = Math.abs(Math.sin(t * 11)) * 5;
+      stride = Math.sin(t * 11) * 3.5;
+      lArm = { x: -10.5, y: -12 - stride * 0.6 };
+      rArm = { x: 10.5, y: -12 + stride * 0.6 };
+    } else if (activityId === 'squat_rack') {
+      const repSpeed = isStruggling ? 1.5 : 2.5;
+      const rep = Math.pow(0.5 + 0.5 * Math.sin(t * repSpeed), 1.3);
+      squatDrop = rep * 7.5;
+      // Hands gripping Olympic barbell across shoulders
+      lArm = { x: -12, y: -23 + squatDrop };
+      rArm = { x: 12, y: -23 + squatDrop };
+    } else if (activityId === 'hyrox_sled') {
+      const sp = isStruggling ? 6 : 11;
+      stride = Math.sin(t * sp) * 4;
+      bob = Math.abs(Math.sin(t * sp)) * 2.5;
+      lean = facing * 0.24;
+      lArm = { x: facing * 11, y: -17 };
+      rArm = { x: facing * 13, y: -15 };
+    } else if (activityId === 'track_run') {
+      const sp = isStruggling ? 9 : 14;
+      stride = Math.sin(t * sp) * 4.5;
+      bob = Math.abs(Math.sin(t * sp)) * 5.5;
+      lean = facing * 0.14;
+      lArm = { x: -7 - stride * 1.1, y: -13 - Math.abs(stride) * 0.5 };
+      rArm = { x: 7 + stride * 1.1, y: -13 - Math.abs(stride) * 0.5 };
+    } else if (activityId === 'golf_swing') {
+      const cyc = (t * 0.42) % 1;
+      const swingAng =
+        cyc < 0.32
+          ? -cyc * 3.8 // backswing
+          : cyc < 0.44
+          ? -1.2 + ((cyc - 0.32) / 0.12) * 2.6 // fast downswing
+          : cyc < 0.72
+          ? 1.4 // balanced follow-through
+          : 1.4 * (1 - (cyc - 0.72) / 0.28);
+      lArm = { x: -2 + swingAng * 7, y: -14 - Math.abs(swingAng) * 4.5 };
+      rArm = { x: 4 + swingAng * 7, y: -14 - Math.abs(swingAng) * 4.5 };
+    } else if (activityId === 'golf_putt') {
+      const stroke = Math.sin(t * 2.8) * 3.5;
+      lean = 0.12;
+      lArm = { x: 2 + stroke, y: -11 };
+      rArm = { x: 6 + stroke, y: -11 };
+    } else if (activityId === 'pc_coding') {
+      squatDrop = 3.5; // seated at computer desk
+      if (isStruggling && Math.sin(t * 1.6) > 0.3) {
+        // Scratching head in frustration at glitching AI build
+        lArm = { x: -8, y: -26 + Math.sin(t * 8) * 1.5 };
+        rArm = { x: 8, y: -14 };
+      } else {
+        // Rapid rhythmic typing on keyboard
+        lArm = { x: -4, y: -14 + Math.sin(t * 18) * 2 };
+        rArm = { x: 4, y: -14 + Math.cos(t * 18) * 2 };
+      }
+    } else if (activityId === 'art_easel') {
+      // Sweeping paintbrush strokes across canvas
+      lArm = { x: -10, y: -15 }; // holding palette
+      rArm = { x: -10 + Math.sin(t * 5.2) * 4, y: -21 + Math.cos(t * 4.1) * 4 };
+    } else if (activityId === 'viet_study') {
+      squatDrop = 3.0; // seated reading & studying Vietnamese
+      const pageTurn = Math.sin(t * 2.5) > 0.7 ? -3 : 0;
+      lArm = { x: -5, y: -14 };
+      rArm = { x: 5, y: -14 + pageTurn };
+    } else if (activityId === 'tea_reading') {
+      squatDrop = 2.5;
+      const sip = Math.max(0, Math.sin(t * 1.6)) * 6;
+      lArm = { x: -6, y: -14 };
+      rArm = { x: 6, y: -15 - sip };
+    } else if (activityId === 'social_talk') {
+      const talk = Math.sin(t * 5.2) * 4;
+      bob = Math.abs(Math.sin(t * 2.6)) * 1.4;
+      lArm = { x: -11, y: -15 + talk };
+      rArm = { x: 11, y: -15 - talk };
+    } else if (activityId === 'social_garden') {
+      lean = -0.14;
+      const pour = Math.sin(t * 3) * 2;
+      lArm = { x: -12, y: -13 + pour };
+      rArm = { x: 8, y: -13 };
+    } else if (activityId === 'firepit_build') {
+      const strike = Math.pow(Math.abs(Math.sin(t * 4.4)), 2.5);
+      lean = 0.14;
+      lArm = { x: 8, y: -13 };
+      rArm = { x: 11, y: -23 + strike * 12 };
+    } else if (activityId === 'adventure_plan') {
+      lArm = { x: -6, y: -15 };
+      rArm = { x: 7, y: -16 + Math.sin(t * 2.5) * 1.5 };
+    } else {
+      bob = Math.sin(t * 3.2) * 1.4;
+      const armWave = Math.sin(t * 4.5) * 2.5;
+      lArm = { x: -10.5, y: -12 + armWave };
+      rArm = { x: 10.5, y: -12 - armWave };
+    }
+
+    // Draw Mirror Sean Chibi Body
     ctx.save();
     ctx.translate(px, py - bob);
     ctx.scale(charScale, charScale);
+    if (lean) ctx.rotate(lean);
 
-    const stride = w.walking ? Math.sin(this.time * 11) * 3.5 : 0;
+    // Legs (bend smoothly during squat / sit)
     ctx.fillStyle = '#2B303A';
+    const legH = Math.max(4, 8 - squatDrop * 0.45);
     ctx.beginPath();
-    ctx.roundRect(-5, -8 + stride * 0.4, 4, 8, 2);
-    ctx.roundRect(1, -8 - stride * 0.4, 4, 8, 2);
+    ctx.roundRect(-5, -legH + stride * 0.4, 4, legH, 2);
+    ctx.roundRect(1, -legH - stride * 0.4, 4, legH, 2);
     ctx.fill();
 
+    // Torso: Olive Jacket (#4F5B31) over Cream Tee (#F3EFE6)
+    const torsoY = -21 + squatDrop;
     ctx.fillStyle = '#4F5B31';
     ctx.beginPath();
-    ctx.roundRect(-7.5, -21, 15, 14, 4);
+    ctx.roundRect(-7.5, torsoY, 15, 14, 4);
     ctx.fill();
     ctx.fillStyle = '#F3EFE6';
-    ctx.fillRect(-2.5, -20, 5, 12);
+    ctx.fillRect(-2.5, torsoY + 1, 5, 12);
 
-    const armWave = w.walking ? -stride * 0.6 : Math.sin(this.time * 4.5) * 2.5;
+    // Arms
     ctx.strokeStyle = '#4F5B31';
     ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-7.5, -18);
-    ctx.lineTo(-10.5, -12 + armWave);
-    ctx.moveTo(7.5, -18);
-    ctx.lineTo(10.5, -12 - armWave);
+    ctx.moveTo(-7.5, torsoY + 3);
+    ctx.lineTo(lArm.x, lArm.y);
+    ctx.moveTo(7.5, torsoY + 3);
+    ctx.lineTo(rArm.x, rArm.y);
     ctx.stroke();
 
+    // Head
+    const headY = -28 + squatDrop;
     ctx.fillStyle = '#F3C69F';
     ctx.beginPath();
-    ctx.arc(0, -28, 8.5, 0, Math.PI * 2);
+    ctx.arc(0, headY, 8.5, 0, Math.PI * 2);
     ctx.fill();
 
+    // Hair
     ctx.fillStyle = '#231F20';
     ctx.beginPath();
-    ctx.arc(0, -30, 8.8, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.arc(0, headY - 2, 8.8, Math.PI * 0.92, Math.PI * 2.08);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(-4.5 * w.facing, -32, 3.8, 0, Math.PI * 2);
+    ctx.arc(-4.5 * facing, headY - 4, 3.8, 0, Math.PI * 2);
     ctx.fill();
 
+    // Eyes
     ctx.fillStyle = '#1E1E24';
-    const eyeOff = w.facing * 1.4;
+    const eyeOff = facing * 1.4;
     ctx.beginPath();
-    ctx.arc(-2.6 + eyeOff, -27.5, 1.15, 0, Math.PI * 2);
-    ctx.arc(2.6 + eyeOff, -27.5, 1.15, 0, Math.PI * 2);
+    ctx.arc(-2.6 + eyeOff, headY + 0.5, 1.15, 0, Math.PI * 2);
+    ctx.arc(2.6 + eyeOff, headY + 0.5, 1.15, 0, Math.PI * 2);
     ctx.fill();
+
+    // Held Activity Props drawn directly in Mirror Sean's hands!
+    if (activityId === 'squat_rack') {
+      // Moving Olympic Barbell across his shoulders with Red & Blue Bumper Plates!
+      const barY = torsoY - 2;
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-22, barY);
+      ctx.lineTo(22, barY);
+      ctx.stroke();
+      ctx.fillStyle = '#E63946';
+      ctx.beginPath();
+      ctx.arc(-19, barY, 5.2, 0, Math.PI * 2);
+      ctx.arc(19, barY, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3B82F6';
+      ctx.beginPath();
+      ctx.arc(-23, barY, 4.0, 0, Math.PI * 2);
+      ctx.arc(23, barY, 4.0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (activityId === 'golf_swing' || activityId === 'golf_putt') {
+      const cyc = (t * 0.42) % 1;
+      const clubAng =
+        activityId === 'golf_putt'
+          ? Math.sin(t * 2.8) * 0.35
+          : cyc < 0.32
+          ? -cyc * 5.2
+          : cyc < 0.44
+          ? -1.66 + ((cyc - 0.32) / 0.12) * 3.5
+          : cyc < 0.72
+          ? 1.85
+          : 1.85 * (1 - (cyc - 0.72) / 0.28);
+      const tipX = rArm.x + Math.sin(clubAng) * 18;
+      const tipY = rArm.y + Math.cos(clubAng) * 18;
+      ctx.strokeStyle = '#F1F5F9';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rArm.x, rArm.y);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(tipX - 2, tipY - 1.5, 5, 3);
+    } else if (activityId === 'art_easel') {
+      // Wooden palette + colorful brush
+      ctx.fillStyle = '#D9A76A';
+      ctx.beginPath();
+      ctx.ellipse(lArm.x - 1, lArm.y, 4.5, 3, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7A4620';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(rArm.x, rArm.y);
+      ctx.lineTo(rArm.x - 7, rArm.y - 5);
+      ctx.stroke();
+    } else if (activityId === 'viet_study') {
+      // Open leather-bound study book
+      ctx.fillStyle = '#FAF7F0';
+      ctx.fillRect(-6, -15 + squatDrop, 12, 6);
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-6, -15 + squatDrop, 12, 6);
+    } else if (activityId === 'tea_reading') {
+      // Warm ceramic tea cup
+      ctx.fillStyle = '#E0FBFC';
+      ctx.fillRect(rArm.x - 2, rArm.y - 2, 4.5, 4.5);
+    } else if (activityId === 'social_garden') {
+      // Cute green watering can
+      ctx.fillStyle = '#2A9D8F';
+      ctx.fillRect(lArm.x - 5, lArm.y - 2, 7, 5);
+      ctx.strokeStyle = '#2A9D8F';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(lArm.x - 5, lArm.y);
+      ctx.lineTo(lArm.x - 11, lArm.y - 2);
+      ctx.stroke();
+    } else if (activityId === 'firepit_build') {
+      // Wooden builder mallet
+      ctx.strokeStyle = '#8B5A2B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rArm.x, rArm.y);
+      ctx.lineTo(rArm.x + 8, rArm.y - 6);
+      ctx.stroke();
+      ctx.fillStyle = '#5C3A21';
+      ctx.fillRect(rArm.x + 6, rArm.y - 10, 6, 5);
+    } else if (activityId === 'adventure_plan') {
+      // Open parchment travel map
+      ctx.fillStyle = '#FEF3C7';
+      ctx.fillRect(-5, -17, 11, 8);
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-5, -17, 11, 8);
+    }
+
+    // Blue sweat drop during Struggle or heavy workout reps!
+    if (isStruggling || (activityId === 'squat_rack' && squatDrop > 5.5)) {
+      const sd = (t * 2.4) % 1;
+      ctx.fillStyle = `rgba(96, 165, 250, ${1 - sd * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(9, headY - 4 + sd * 9, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
+
+    // --- Expressive World-Space Cozy Micro-Effects per Activity! ---
+    if (!w.walking && activityId && districtPos) {
+      this._drawActivityMicroEffects(ctx, activityId, px, py, districtPos, isStruggling);
+    }
+  };
+
+  IslandRenderer.prototype._drawActivityMicroEffects = function (ctx, activityId, px, py, dPos, isStruggling) {
+    const t = this.time;
+
+    if (activityId === 'golf_swing') {
+      // Parabolic launched golf ball with crisp flight trail (slices wildly during Golf Yips struggle!)
+      const cyc = (t * 0.42) % 1;
+      if (cyc > 0.41 && cyc < 0.96) {
+        const u = (cyc - 0.41) / 0.55;
+        const targetX = isStruggling ? dPos.x + 74 : dPos.x + 34;
+        const targetY = isStruggling ? dPos.y + 34 : dPos.y - 10;
+        const arcH = isStruggling ? 34 : 68;
+        const bx = lerp(px + 10, targetX, u) + (isStruggling ? Math.sin(u * Math.PI) * 22 : 0);
+        const by = lerp(py - 4, targetY, u) - Math.sin(u * Math.PI) * arcH;
+
+        // Translucent flight trail
+        ctx.strokeStyle = isStruggling ? 'rgba(251, 191, 36, 0.55)' : 'rgba(255, 255, 255, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px + 10, py - 4);
+        ctx.quadraticCurveTo((px + 10 + targetX) * 0.5, Math.min(py, targetY) - arcH * 1.15, bx, by);
+        ctx.stroke();
+
+        // White golf ball
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (isStruggling && u < 0.25) {
+          ctx.fillStyle = '#FACC15';
+          ctx.font = 'bold 12px system-ui, sans-serif';
+          ctx.fillText('!', px + 18, py - 24);
+        }
+      }
+    } else if (activityId === 'golf_putt') {
+      const cyc = (t * 0.5) % 1;
+      const bx = lerp(px + 8, dPos.x + 34, cyc);
+      const by = lerp(py, dPos.y - 10, cyc);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      if (cyc > 0.88) {
+        ctx.strokeStyle = '#FFD166';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(dPos.x + 34, dPos.y - 10, 10 * (cyc - 0.85) * 8, 5 * (cyc - 0.85) * 8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (activityId === 'pc_coding') {
+      // Glowing floating code glyphs rising from the computer desk
+      const glyphs = isStruggling ? ['!', '?', '×'] : ['{}', '<>', '✦'];
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < 3; i++) {
+        const p = (t * 0.55 + i * 0.33) % 1;
+        const gx = px + Math.sin(p * 6 + i) * 14;
+        const gy = py - 28 - p * 36;
+        ctx.fillStyle = isStruggling
+          ? `rgba(248, 113, 113, ${1 - p})`
+          : `rgba(56, 189, 248, ${1 - p})`;
+        ctx.fillText(glyphs[i], gx, gy);
+      }
+    } else if (activityId === 'art_easel') {
+      // Colorful paint flecks sparkling off the canvas
+      const cols = ['#FF5D8F', '#4ECDC4', '#FFD166', '#A855F7'];
+      for (let i = 0; i < 4; i++) {
+        const p = (t * 0.9 + i * 0.25) % 1;
+        ctx.fillStyle = cols[i];
+        ctx.globalAlpha = 1 - p;
+        ctx.beginPath();
+        ctx.arc(px - 14 + Math.cos(i * 1.7 + p * 4) * 14, py - 22 - p * 24, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (activityId === 'viet_study') {
+      // Floating golden Vietnamese tone words / study glyphs
+      const words = isStruggling ? ['?', '...', 'Việt?'] : ['Xin chào', 'Tiếng Việt', 'Học ✦'];
+      ctx.font = '700 10.5px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < 2; i++) {
+        const p = (t * 0.38 + i * 0.5) % 1;
+        ctx.fillStyle = `rgba(254, 240, 138, ${Math.sin(p * Math.PI)})`;
+        ctx.fillText(words[(Math.floor(t * 0.4) + i) % words.length], px + Math.sin(p * 4 + i) * 12, py - 34 - p * 32);
+      }
+    } else if (activityId === 'tea_reading') {
+      // Curling white steam wisps drifting from his warm cup
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 1.6;
+      for (let s = 0; s < 2; s++) {
+        const p = (t * 0.7 + s * 0.5) % 1;
+        const sx = px + 8 + Math.sin(p * 6 + s) * 5;
+        const sy = py - 22 - p * 26;
+        ctx.globalAlpha = 1 - p;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 3.2 + p * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (activityId === 'social_talk') {
+      // Warm speech / curiosity bubbles
+      const icons = isStruggling ? ['...', '…'] : ['💬', '✨', '♥'];
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < 2; i++) {
+        const p = (t * 0.48 + i * 0.5) % 1;
+        ctx.globalAlpha = Math.sin(p * Math.PI);
+        ctx.fillText(icons[i % icons.length], px - 12 + i * 24, py - 36 - p * 28);
+      }
+      ctx.globalAlpha = 1;
+    } else if (activityId === 'social_garden') {
+      // Sparkling blue water droplets arching onto flowers
+      ctx.fillStyle = '#38BDF8';
+      for (let d = 0; d < 5; d++) {
+        const p = (t * 1.8 + d * 0.2) % 1;
+        ctx.globalAlpha = 1 - p;
+        ctx.beginPath();
+        ctx.arc(px - 16 - p * 18, py - 14 + p * p * 20, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (activityId === 'firepit_build') {
+      // Golden hammer sparks bursting near the stone fire pit ring!
+      const hit = Math.sin(t * 4.4) > 0.7;
+      if (hit) {
+        for (let sp = 0; sp < 5; sp++) {
+          const ang = (sp / 5) * Math.PI * 2 + t * 5;
+          ctx.fillStyle = sp % 2 === 0 ? '#FDE047' : '#FB923C';
+          ctx.beginPath();
+          ctx.arc(px + 18 + Math.cos(ang) * 11, py - 12 + Math.sin(ang) * 8, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    } else if (activityId === 'adventure_plan') {
+      // Glowing golden compass star pulsing overhead
+      const r = 6 + Math.sin(t * 4) * 2;
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(px, py - 48 - r);
+      ctx.lineTo(px + r * 0.35, py - 48);
+      ctx.lineTo(px, py - 48 + r);
+      ctx.lineTo(px - r * 0.35, py - 48);
+      ctx.closePath();
+      ctx.fill();
+    }
   };
 
   IslandRenderer.prototype._drawAtmosphereParticles = function (ctx, tod) {
@@ -3520,9 +4087,9 @@
       ctx.fillText(tLabel, sp.x, sp.y + 0.5);
     }
 
-    // Mirror Sean floating live activity bubble (shows cozy sleep badge when tucked in bed!)
-    const sw = this.isoToWorld(this.walker.x, this.walker.y, this.walker.z);
-    const spSean = this.worldToScreen(sw.x, sw.y - (sim.isSleeping ? 46 : 54));
+    // Mirror Sean floating live activity bubble (anchored cleanly to his live animated prop position!)
+    const sw = this.lastSeanWorldPos || this.isoToWorld(this.walker.x, this.walker.y, this.walker.z);
+    const spSean = this.worldToScreen(sw.x, sw.y - (sim.isSleeping ? 46 : 58));
     if (spSean.x > -120 && spSean.x < this.width + 120 && spSean.y > 60 && spSean.y < this.height - 76) {
       const hasStruggle = Boolean(sim.activeStruggle && !sim.isSleeping);
       const bubbleText = this.walker.walking

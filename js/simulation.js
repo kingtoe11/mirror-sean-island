@@ -16,6 +16,32 @@
   const BIG_IDEA =
     "Be disciplined, don't be afraid to fail, at the end of the day none of this truly matters so who cares.";
 
+  // Structured self-improvement activities Mirror Sean physically performs at each district
+  const ACTIVITIES = {
+    squat_rack: { id: 'squat_rack', pillarId: 'health', label: 'Squatting in power rack', minStage: 0 },
+    hyrox_sled: { id: 'hyrox_sled', pillarId: 'health', label: 'Pushing Hyrox sled', minStage: 0 },
+    track_run: { id: 'track_run', pillarId: 'health', label: 'Running 400m track laps', minStage: 5 },
+    golf_swing: { id: 'golf_swing', pillarId: 'golf', label: 'Grooving iron swings', minStage: 0 },
+    golf_putt: { id: 'golf_putt', pillarId: 'golf', label: 'Lag putting drills', minStage: 2 },
+    pc_coding: { id: 'pc_coding', pillarId: 'expression', label: 'Building AI at PC desk', minStage: 0 },
+    art_easel: { id: 'art_easel', pillarId: 'expression', label: 'Painting at studio easel', minStage: 0 },
+    viet_study: { id: 'viet_study', pillarId: 'mind', label: 'Studying Tiếng Việt', minStage: 0 },
+    tea_reading: { id: 'tea_reading', pillarId: 'mind', label: 'Reading over warm tea', minStage: 1 },
+    social_talk: { id: 'social_talk', pillarId: 'social', label: 'Speaking out & listening', minStage: 0 },
+    social_garden: { id: 'social_garden', pillarId: 'social', label: 'Tending courtyard flowers', minStage: 1 },
+    firepit_build: { id: 'firepit_build', pillarId: 'adventure', label: 'Building & stoking fire pit', minStage: 0 },
+    adventure_plan: { id: 'adventure_plan', pillarId: 'adventure', label: 'Charting next adventure', minStage: 2 },
+    sleeping: { id: 'sleeping', pillarId: 'home_bed', label: 'Sleeping · Recharging for tomorrow', minStage: 0 }
+  };
+
+  function getActivitiesForPillar(pillarId, stage) {
+    return Object.keys(ACTIVITIES)
+      .map(function (k) { return ACTIVITIES[k]; })
+      .filter(function (a) {
+        return a.pillarId === pillarId && stage >= a.minStage;
+      });
+  }
+
   // Mirror Sean's cozy Home Cabin & Bed location (east of Town Square)
   const HOME_BED_POS = { x: 35.0, y: 25.5 };
 
@@ -787,6 +813,7 @@
     const previewMode = Boolean(opts.previewMode);
     const previewDay = typeof opts.previewDay === 'number' ? clamp(opts.previewDay, 0, TOTAL_DAYS) : null;
     const lightingOverride = opts.lightingOverride || 'auto';
+    const activityOverride = opts.activityOverride || 'auto';
 
     let dayFloat;
     let displayDay;
@@ -816,19 +843,21 @@
     const schedule = getMirrorSchedule(displayDay, timeInfo.hourFloat);
 
     // Disciplined sleep routine: Mirror Sean rests in his bed at night (21:00–05:30 or Evening preview)
-    const isSleeping = timeInfo.hourFloat >= 21.0 || timeInfo.hourFloat < 5.5;
+    let isSleeping = timeInfo.hourFloat >= 21.0 || timeInfo.hourFloat < 5.5;
+    let forcedActivity = null;
+    if (activityOverride && activityOverride !== 'auto' && ACTIVITIES[activityOverride]) {
+      forcedActivity = ACTIVITIES[activityOverride];
+      isSleeping = forcedActivity.id === 'sleeping';
+    }
 
     // When awake and in a struggle arc, he locks in at that district with his Older-Sean Tutor
-    const activeStationId = isSleeping
+    const activeStationId = forcedActivity
+      ? forcedActivity.pillarId
+      : isSleeping
       ? 'home_bed'
       : activeStruggle
       ? activeStruggle.pillarId
       : schedule.stationId;
-    const activeActivity = isSleeping
-      ? 'Sleeping · Recharging for tomorrow'
-      : activeStruggle
-      ? `${activeStruggle.shortStatus} · w/ ${activeStruggle.tutorName}`
-      : schedule.activity;
 
     const pillarsState = {};
     let totalPct = 0;
@@ -883,6 +912,26 @@
       ? 'Home Cabin & Bed'
       : pillarsState[activeStationId].stationName;
 
+    // Choose deterministic concrete activity ID (rotates every ~20s of wall clock among unlocked district activities!)
+    let activeActivityId = 'sleeping';
+    let activeActivity = 'Sleeping · Recharging for tomorrow';
+    if (forcedActivity) {
+      activeActivityId = forcedActivity.id;
+      activeActivity =
+        activeStruggle && !isSleeping && activeStruggle.pillarId === forcedActivity.pillarId
+          ? `${activeStruggle.shortStatus} · ${forcedActivity.label}`
+          : forcedActivity.label;
+    } else if (!isSleeping) {
+      const stStage = pillarsState[activeStationId] ? pillarsState[activeStationId].stage : 0;
+      const pool = getActivitiesForPillar(activeStationId, stStage);
+      const cycleIdx = Math.floor(now.getTime() / 20000) + displayDay;
+      const chosen = pool.length ? pool[cycleIdx % pool.length] : ACTIVITIES.squat_rack;
+      activeActivityId = chosen.id;
+      activeActivity = activeStruggle
+        ? `${activeStruggle.shortStatus} · w/ ${activeStruggle.tutorName}`
+        : chosen.label;
+    }
+
     return {
       day: displayDay,
       dayFloat: round1(curveDay),
@@ -895,7 +944,9 @@
       currentStationId: activeStationId,
       patrolPartnerId: schedule.patrolPartnerId,
       currentStationName: activeStationName,
+      currentActivityId: activeActivityId,
       currentActivity: activeActivity,
+      isActivityPreview: Boolean(forcedActivity),
       activeStruggle: activeStruggle,
       strugglesOvercome: strugglesOvercome,
       totalStruggles: STRUGGLE_ARCS.length,
@@ -915,6 +966,8 @@
     END_DATE: END_DATE,
     BIG_IDEA: BIG_IDEA,
     HOME_BED_POS: HOME_BED_POS,
+    ACTIVITIES: ACTIVITIES,
+    getActivitiesForPillar: getActivitiesForPillar,
     PILLARS: PILLARS,
     TUTORS: TUTORS,
     STRUGGLE_ARCS: STRUGGLE_ARCS,

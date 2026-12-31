@@ -18,6 +18,7 @@
     previewMode: false,
     previewDay: 1,
     lightingOverride: 'auto', // 'auto' | 'morning' | 'afternoon' | 'sunset' | 'evening'
+    activityOverride: 'auto', // 'auto' | activityId
     paused: false,
     selectedInspect: null, // stationId or 'mirror_sean'
     ledger: Ledger.load(),
@@ -53,7 +54,8 @@
       now: new Date(),
       previewMode: state.previewMode,
       previewDay: state.previewDay,
-      lightingOverride: state.lightingOverride
+      lightingOverride: state.lightingOverride,
+      activityOverride: state.activityOverride
     });
     state.ledgerEval = Ledger.evaluate(state.ledger);
 
@@ -984,6 +986,27 @@
           b.classList.toggle('active', b === btn);
         });
         refreshState();
+      });
+    });
+
+    document.querySelectorAll('#dev-activity-pills [data-activity]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const actId = btn.dataset.activity;
+        state.activityOverride = actId;
+        document.querySelectorAll('#dev-activity-pills [data-activity]').forEach(function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        refreshState();
+        if (actId !== 'auto') {
+          openTab('island');
+          // Wait one animation frame so renderer computes Mirror Sean's prop-anchored position, then zoom right in!
+          requestAnimationFrame(function () {
+            renderer.focusOnMirrorSean();
+          });
+          showToast('Watching: ' + btn.textContent.trim());
+        } else {
+          showToast('Returned to autonomous schedule');
+        }
       });
     });
   }

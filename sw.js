@@ -3,7 +3,7 @@
  * Network-first for HTML/JS/CSS (so updates pushed to GitHub Pages arrive immediately when online)
  * with automatic offline cache fallback so the app boots smoothly even in Airplane Mode.
  */
-const CACHE_NAME = 'mirror-sean-island-v2';
+const CACHE_NAME = 'mirror-sean-island-v3';
 const USER_DATA_CACHE = 'mirror-sean-user-data-v1';
 const PRECACHE_ASSETS = [
   './',
