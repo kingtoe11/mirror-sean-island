@@ -20,7 +20,9 @@
     lightingOverride: 'auto', // 'auto' | 'morning' | 'afternoon' | 'sunset' | 'evening'
     activityOverride: 'auto', // 'auto' | activityId
     paused: false,
-    selectedInspect: null, // stationId or 'mirror_sean'
+    selectedInspect: null, // stationId, 'mirror_sean', 'home_bed', 'tutor:<id>', or 'artifact:<zone>:<id>'
+    activeDioramaZone: null, // null (overworld) | 'health' | 'golf' | 'mind' | 'expression' | 'social' | 'adventure' | 'home_bed'
+    dioramaDemoActivity: null,
     ledger: Ledger.load(),
     simState: null,
     ledgerEval: null,
@@ -31,7 +33,51 @@
   };
 
   let renderer = null;
+  let diorama = null;
   let toastTimer = null;
+
+  const DIORAMA_ZONES = [
+    { id: 'health', title: '🏋️ Outdoor Gym', activities: [
+      { id: 'squat_rack', label: '🏋️ Squat Rack' },
+      { id: 'hyrox_sled', label: '🛷 Hyrox Sled' },
+      { id: 'health_pullups', label: '💪 Pull-Ups' },
+      { id: 'health_rower', label: '🚣 2k Rower' }
+    ]},
+    { id: 'golf', title: '⛳ Golf Estate', activities: [
+      { id: 'golf_swing', label: '⛳ Range Swings' },
+      { id: 'golf_putt', label: '🏌️ Putting' },
+      { id: 'golf_bunker', label: '🏖️ Bunker Wedge' },
+      { id: 'golf_scorecard', label: '📋 Scorecard' }
+    ]},
+    { id: 'mind', title: '📚 Mind Sanctuary', activities: [
+      { id: 'viet_study', label: '🇻🇳 Tiếng Việt' },
+      { id: 'tea_reading', label: '🍵 Tea & Read' },
+      { id: 'mind_koi', label: '🐟 Koi Pond' },
+      { id: 'mind_calligraphy', label: '✍️ Flashcards' }
+    ]},
+    { id: 'expression', title: '🎨 AI & Art Studio', activities: [
+      { id: 'pc_coding', label: '💻 PC Coding' },
+      { id: 'art_easel', label: '🎨 Art Easel' },
+      { id: 'exp_holo', label: '✨ Holo-Board' },
+      { id: 'exp_sculpt', label: '🗿 Prototype' }
+    ]},
+    { id: 'social', title: '🌻 Social Courtyard', activities: [
+      { id: 'social_talk', label: '💬 Courtyard Talk' },
+      { id: 'social_garden', label: '💧 Water Flowers' },
+      { id: 'social_cafe', label: '☕ Café Hangout' },
+      { id: 'social_speak', label: '🎤 Speak Out' }
+    ]},
+    { id: 'adventure', title: '🔥 Fire Pit & Pier', activities: [
+      { id: 'firepit_build', label: '🔥 Fire Pit' },
+      { id: 'adventure_plan', label: '🗺️ Trip Map' },
+      { id: 'adv_hammock', label: '💡 String Lights' },
+      { id: 'adv_kayak', label: '⛵ Harbor Pier' }
+    ]},
+    { id: 'home_bed', title: '🛏️ Home Cabin', activities: [
+      { id: 'sleeping', label: '💤 Sleep in Bed' },
+      { id: 'cabin_journal', label: '📓 Cabin Journal' }
+    ]}
+  ];
 
   // DOM helpers
   function $(id) {
@@ -66,13 +112,17 @@
       if (slider) slider.value = state.simState.day;
     }
 
-    // Update renderer
+    // Update renderer & active cutaway diorama
     if (renderer) {
       const userPctMap = {};
       Sim.PILLARS.forEach(function (p) {
         userPctMap[p.id] = state.ledgerEval.pillars[p.id].pct;
       });
       renderer.setSimulationState(state.simState, userPctMap);
+    }
+    if (diorama) {
+      diorama.setSimulationState(state.simState);
+      if (state.activeDioramaZone) updateDioramaChrome();
     }
 
     // Update ambient audio mood
@@ -175,7 +225,53 @@
     const sim = state.simState;
     const ev = state.ledgerEval;
 
-    if (targetId && targetId.indexOf('tutor:') === 0) {
+    const enterBtn = $('btn-inspect-enter');
+    enterBtn.classList.add('hidden');
+    enterBtn.dataset.zone = '';
+
+    if (targetId && targetId.indexOf('artifact:') === 0) {
+      const parts = targetId.split(':');
+      const zoneId = parts[1];
+      const artKey = parts[2];
+      const artifacts = Sim.getDioramaArtifacts(zoneId, sim, ev);
+      const art = artifacts[artKey];
+      if (!art) return;
+      const p = sim.pillars[zoneId];
+      const u = ev.pillars[zoneId];
+
+      $('inspect-icon').textContent = art.icon;
+      $('inspect-title').textContent = art.title;
+      $('inspect-tagline').textContent = art.subtitle;
+      $('inspect-mirror-pct').textContent = `${(p ? p.pct : sim.overallPct).toFixed(1)}%`;
+      $('inspect-user-pct').textContent = `${(u ? u.pct : ev.overallPct).toFixed(1)}%`;
+      $('inspect-bar-mirror').style.width = `${p ? p.pct : sim.overallPct}%`;
+      $('inspect-bar-user').style.width = `${u ? u.pct : ev.overallPct}%`;
+      $('inspect-metrics').textContent = art.body;
+      $('btn-inspect-log').textContent = p ? `+ Log ${p.shortName}` : 'Open Ledger';
+      $('btn-inspect-log').dataset.target = p ? zoneId : 'ledger';
+      $('btn-inspect-ask').textContent = Sim.TUTORS[zoneId] ? `Ask ${Sim.TUTORS[zoneId].name}` : 'Ask Mirror';
+      $('btn-inspect-ask').dataset.speaker = Sim.TUTORS[zoneId] ? 'tutor:' + zoneId : 'mirror';
+      $('btn-inspect-ask').dataset.askTopic = '';
+    } else if (targetId === 'home_bed') {
+      $('inspect-icon').textContent = '🛏️';
+      $('inspect-title').textContent = "Mirror Sean's Home Cabin";
+      $('inspect-tagline').textContent = sim.isSleeping
+        ? 'Currently tucked in bed getting 8 hours of rest'
+        : 'Cozy bedroom cabin · Nightstand journal & 2027 Vision Board';
+      $('inspect-mirror-pct').textContent = `${sim.overallPct.toFixed(1)}%`;
+      $('inspect-user-pct').textContent = `${ev.overallPct.toFixed(1)}%`;
+      $('inspect-bar-mirror').style.width = `${sim.overallPct}%`;
+      $('inspect-bar-user').style.width = `${ev.overallPct}%`;
+      $('inspect-metrics').textContent = 'Step inside to inspect Mirror Sean\'s daily diary, toggle his bedside lamp, or view his 2027 Vision Board.';
+      enterBtn.textContent = 'Enter Cabin ↗';
+      enterBtn.dataset.zone = 'home_bed';
+      enterBtn.classList.remove('hidden');
+      $('btn-inspect-log').textContent = 'Open Ledger';
+      $('btn-inspect-log').dataset.target = 'ledger';
+      $('btn-inspect-ask').textContent = 'Ask Mirror';
+      $('btn-inspect-ask').dataset.speaker = 'mirror';
+      $('btn-inspect-ask').dataset.askTopic = '';
+    } else if (targetId && targetId.indexOf('tutor:') === 0) {
       const pillarId = targetId.slice(6);
       const tutor = Sim.TUTORS[pillarId];
       const pDef = Sim.PILLARS.find(function (p) { return p.id === pillarId; });
@@ -222,6 +318,11 @@
       $('btn-inspect-ask').textContent = 'Ask Mirror';
       $('btn-inspect-ask').dataset.askTopic = sim.activeStruggle ? 'your current struggle' : '';
       $('btn-inspect-ask').dataset.speaker = 'mirror';
+      if (!state.activeDioramaZone) {
+        enterBtn.textContent = 'Watch Up Close ↗';
+        enterBtn.dataset.zone = sim.currentStationId;
+        enterBtn.classList.remove('hidden');
+      }
     } else {
       const pDef = Sim.PILLARS.find(function (p) {
         return p.id === targetId;
@@ -237,6 +338,9 @@
       $('inspect-bar-mirror').style.width = `${m.pct}%`;
       $('inspect-bar-user').style.width = `${u.pct}%`;
       $('inspect-metrics').textContent = `Mirror: ${m.metrics.summary}  |  You: ${u.summary}`;
+      enterBtn.textContent = 'Enter Zone ↗';
+      enterBtn.dataset.zone = targetId;
+      enterBtn.classList.remove('hidden');
       $('btn-inspect-log').textContent = `+ Log ${pDef.shortName}`;
       $('btn-inspect-log').dataset.target = targetId;
       $('btn-inspect-ask').textContent = 'Ask Mirror';
@@ -251,6 +355,90 @@
     state.selectedInspect = null;
     $('inspect-card').classList.add('hidden');
     if (renderer) renderer.selectedStationId = null;
+  }
+
+  // --- CUTAWAY DIORAMA NAVIGATION ---
+  function enterDiorama(zoneId) {
+    const zDef = DIORAMA_ZONES.find(function (z) { return z.id === zoneId; });
+    if (!zDef || !diorama) return;
+    state.activeDioramaZone = zoneId;
+    state.dioramaDemoActivity = null;
+    openTab('island');
+    hideInspectCard();
+
+    $('diorama-canvas').classList.remove('hidden');
+    $('diorama-bar').classList.remove('hidden');
+    $('diorama-activity-strip').classList.remove('hidden');
+    document.querySelector('.canvas-fab-group').classList.add('hidden');
+
+    diorama.open(zoneId, state.simState);
+    updateDioramaChrome();
+  }
+
+  function exitDiorama() {
+    state.activeDioramaZone = null;
+    state.dioramaDemoActivity = null;
+    hideInspectCard();
+    if (diorama) diorama.close();
+
+    $('diorama-canvas').classList.add('hidden');
+    $('diorama-bar').classList.add('hidden');
+    $('diorama-activity-strip').classList.add('hidden');
+    document.querySelector('.canvas-fab-group').classList.remove('hidden');
+  }
+
+  function cycleDiorama(delta) {
+    if (!state.activeDioramaZone) return;
+    const idx = DIORAMA_ZONES.findIndex(function (z) { return z.id === state.activeDioramaZone; });
+    const nextIdx = (idx + delta + DIORAMA_ZONES.length) % DIORAMA_ZONES.length;
+    AudioEngine.playUiChime('tap');
+    enterDiorama(DIORAMA_ZONES[nextIdx].id);
+  }
+
+  function updateDioramaChrome() {
+    const zoneId = state.activeDioramaZone;
+    const zIdx = DIORAMA_ZONES.findIndex(function (z) { return z.id === zoneId; });
+    const zDef = DIORAMA_ZONES[zIdx];
+    if (!zDef) return;
+
+    $('diorama-zone-title').textContent = `${zDef.title} (${zIdx + 1}/${DIORAMA_ZONES.length})`;
+
+    const jumpBtn = $('btn-diorama-find-mirror');
+    const isMirrorHere = state.simState && state.simState.currentStationId === zoneId;
+    if (!isMirrorHere && state.simState) {
+      jumpBtn.classList.remove('hidden');
+    } else {
+      jumpBtn.classList.add('hidden');
+    }
+
+    // Render 4 Zone Activity Preview Pills right along the bottom of the diorama!
+    const strip = $('diorama-activity-strip');
+    strip.innerHTML = '';
+
+    const liveBtn = document.createElement('button');
+    liveBtn.type = 'button';
+    liveBtn.className = 'diorama-act-pill' + (!state.dioramaDemoActivity ? ' active' : '');
+    liveBtn.textContent = isMirrorHere ? '● Live Here' : '○ Real-Time';
+    liveBtn.addEventListener('click', function () {
+      state.dioramaDemoActivity = null;
+      diorama.setDemoActivity(null);
+      updateDioramaChrome();
+    });
+    strip.appendChild(liveBtn);
+
+    zDef.activities.forEach(function (act) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'diorama-act-pill' + (state.dioramaDemoActivity === act.id ? ' active' : '');
+      b.textContent = act.label;
+      b.addEventListener('click', function () {
+        AudioEngine.playUiChime('tap');
+        state.dioramaDemoActivity = act.id;
+        diorama.setDemoActivity(act.id);
+        updateDioramaChrome();
+      });
+      strip.appendChild(b);
+    });
   }
 
   // --- ASK MIRROR SEAN & MULTIVERSE TUTORS DRAWER ---
@@ -696,6 +884,7 @@
         openTab('ask');
       });
       card.querySelector('.visit-tutor-btn').addEventListener('click', function () {
+        exitDiorama();
         openTab('island');
         renderer.focusOnTutor(p.id);
         renderInspectCard('tutor:' + p.id);
@@ -731,13 +920,21 @@
             <div class="goal-card-title">${p.icon} ${p.name} — ${p.stationName}</div>
             <div class="goal-card-sub">"${p.tagline}" · Mirror ${m.pct.toFixed(1)}% vs. You ${u.pct.toFixed(1)}%</div>
           </div>
-          <button type="button" class="btn-ghost-xs jump-btn" data-station="${p.id}">Visit ↗</button>
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            <button type="button" class="btn-primary-xs enter-goal-btn" data-station="${p.id}">Enter ↗</button>
+            <button type="button" class="btn-ghost-xs jump-btn" data-station="${p.id}">Map</button>
+          </div>
         </div>
         <ul class="goal-bullets">${goalsHtml}</ul>
         <div class="milestone-chips">${msHtml}</div>
       `;
 
+      card.querySelector('.enter-goal-btn').addEventListener('click', function () {
+        AudioEngine.playUiChime('tap');
+        enterDiorama(p.id);
+      });
       card.querySelector('.jump-btn').addEventListener('click', function () {
+        exitDiorama();
         openTab('island');
         renderer.focusOnStation(p.id);
         renderInspectCard(p.id);
@@ -768,6 +965,7 @@
     $('btn-pause').addEventListener('click', function () {
       state.paused = !state.paused;
       renderer.setPaused(state.paused);
+      if (diorama) diorama.setPaused(state.paused);
       $('icon-pause').textContent = state.paused ? '▶' : '⏸';
       $('btn-pause').classList.toggle('active', state.paused);
       showToast(state.paused ? 'Animation paused (clock still live)' : 'Animation resumed');
@@ -802,8 +1000,31 @@
       hideInspectCard();
     });
 
-    // Inspect Card Buttons
+    // Inspect Card & Diorama Nav Buttons
     $('btn-close-inspect').addEventListener('click', hideInspectCard);
+    $('btn-inspect-enter').addEventListener('click', function () {
+      const z = $('btn-inspect-enter').dataset.zone;
+      if (z) {
+        AudioEngine.playUiChime('tap');
+        enterDiorama(z);
+      }
+    });
+    $('btn-exit-diorama').addEventListener('click', function () {
+      AudioEngine.playUiChime('tap');
+      exitDiorama();
+    });
+    $('btn-diorama-prev').addEventListener('click', function () {
+      cycleDiorama(-1);
+    });
+    $('btn-diorama-next').addEventListener('click', function () {
+      cycleDiorama(1);
+    });
+    $('btn-diorama-find-mirror').addEventListener('click', function () {
+      if (state.simState && state.simState.currentStationId) {
+        AudioEngine.playUiChime('tap');
+        enterDiorama(state.simState.currentStationId);
+      }
+    });
     $('btn-inspect-log').addEventListener('click', function () {
       const target = $('btn-inspect-log').dataset.target;
       openTab('ledger');
@@ -1029,13 +1250,38 @@
         if (state.activeTab !== 'island') openTab('island');
         renderInspectCard('tutor:' + pillarId);
       },
+      onSelectHomeCabin: function () {
+        AudioEngine.playUiChime('tap');
+        if (state.activeTab !== 'island') openTab('island');
+        renderInspectCard('home_bed');
+      },
       onClearSelection: function () {
+        hideInspectCard();
+      }
+    });
+
+    const dioramaCanvas = $('diorama-canvas');
+    diorama = new MirrorIsland.Diorama(dioramaCanvas, {
+      onSelectHotspot: function (hit) {
+        AudioEngine.playUiChime('tap');
+        if (hit.kind === 'tutor') {
+          renderInspectCard('tutor:' + hit.id);
+        } else if (hit.kind === 'mirror_sean') {
+          renderInspectCard('mirror_sean');
+        } else if (hit.kind === 'lamp') {
+          showToast('Toggled cozy bedside lamp!');
+        } else {
+          renderInspectCard(`artifact:${state.activeDioramaZone}:${hit.id}`);
+        }
+      },
+      onClearHotspot: function () {
         hideInspectCard();
       }
     });
 
     window.addEventListener('resize', function () {
       renderer.resize();
+      if (diorama) diorama.resize();
     });
 
     bindUiEvents();
@@ -1054,6 +1300,7 @@
 
     refreshState();
     renderer.start();
+    diorama.start();
 
     // Async backup recovery (restores from IndexedDB or CacheStorage if iOS cleared localStorage)
     Ledger.hydrateFromBackups(state.ledger).then(function (restored) {

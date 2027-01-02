@@ -18,6 +18,21 @@
     <!-- Full-Viewport Interactive 2.5D Isometric Island Canvas -->
     <main class="canvas-stage" aria-label="Mirror Sean 370-Day Isometric Island">
       <canvas id="island-canvas"></canvas>
+      <canvas id="diorama-canvas" class="diorama-canvas hidden"></canvas>
+
+      <!-- Cutaway Diorama Floating Navigation Bar (shown when inside a close-up zone) -->
+      <div id="diorama-bar" class="diorama-bar hidden" role="navigation" aria-label="Diorama navigation">
+        <button id="btn-exit-diorama" class="diorama-btn back-btn" type="button">← Island</button>
+        <div class="diorama-stepper">
+          <button id="btn-diorama-prev" class="diorama-step-btn" type="button" aria-label="Previous zone">◀</button>
+          <span id="diorama-zone-title" class="diorama-zone-title">Outdoor Gym</span>
+          <button id="btn-diorama-next" class="diorama-step-btn" type="button" aria-label="Next zone">▶</button>
+        </div>
+        <button id="btn-diorama-find-mirror" class="diorama-btn mirror-jump-btn hidden" type="button">🪞 Mirror</button>
+      </div>
+
+      <!-- Close-Up Diorama Zone Activities Strip -->
+      <div id="diorama-activity-strip" class="diorama-activity-strip hidden" aria-label="Watch zone activities"></div>
 
       <!-- Compact Top HUD (Olive & Cream Chrome) -->
       <header class="top-hud" role="banner">
@@ -90,7 +105,8 @@
         </div>
 
         <div class="inspect-actions">
-          <button id="btn-inspect-log" class="btn-primary-sm" type="button">+ Log Progress</button>
+          <button id="btn-inspect-enter" class="btn-primary-sm hidden" type="button">Enter Zone ↗</button>
+          <button id="btn-inspect-log" class="btn-outline-sm" type="button">+ Log Progress</button>
           <button id="btn-inspect-ask" class="btn-outline-sm" type="button">Ask Mirror</button>
         </div>
       </aside>
@@ -318,6 +334,7 @@
   <script src="js/ledger.js"></script>
   <script src="js/mirror-chat.js"></script>
   <script src="js/renderer.js"></script>
+  <script src="js/diorama.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

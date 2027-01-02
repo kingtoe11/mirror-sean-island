@@ -71,6 +71,138 @@ html, body {
   cursor: grabbing;
 }
 
+.diorama-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 12;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+/* Cutaway Diorama Top Navigation Strip */
+.diorama-bar {
+  position: fixed;
+  top: calc(max(10px, var(--safe-top)) + 62px);
+  left: 12px;
+  right: 12px;
+  max-width: 560px;
+  margin: 0 auto;
+  z-index: 19;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.diorama-bar > * {
+  pointer-events: auto;
+}
+
+.diorama-btn, .diorama-stepper {
+  background: rgba(243, 239, 230, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(79, 91, 49, 0.25);
+  border-radius: 99px;
+  box-shadow: var(--shadow-sm);
+  color: var(--olive-deep);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.diorama-btn {
+  padding: 7px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.diorama-btn.back-btn {
+  background: var(--olive);
+  color: var(--cream-elevated);
+  border-color: var(--olive);
+}
+
+.diorama-btn.mirror-jump-btn {
+  background: #B45309;
+  color: #FFFDF5;
+  border-color: #B45309;
+}
+
+.diorama-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  min-width: 0;
+}
+
+.diorama-step-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 99px;
+  border: none;
+  background: rgba(79, 91, 49, 0.12);
+  color: var(--olive-deep);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.diorama-zone-title {
+  padding: 0 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+/* Close-Up Diorama Zone Activity Pills */
+.diorama-activity-strip {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 12px);
+  max-width: 560px;
+  margin: 0 auto;
+  z-index: 16;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px;
+  scrollbar-width: none;
+  justify-content: safe center;
+}
+
+.diorama-activity-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.diorama-act-pill {
+  flex-shrink: 0;
+  padding: 6px 11px;
+  border-radius: 99px;
+  border: 1px solid rgba(79, 91, 49, 0.25);
+  background: rgba(250, 247, 240, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--olive-deep);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.diorama-act-pill.active {
+  background: var(--olive);
+  color: var(--cream-elevated);
+  border-color: var(--olive);
+}
+
 /* Compact Top HUD */
 .top-hud {
   position: fixed;

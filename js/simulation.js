@@ -16,23 +16,256 @@
   const BIG_IDEA =
     "Be disciplined, don't be afraid to fail, at the end of the day none of this truly matters so who cares.";
 
-  // Structured self-improvement activities Mirror Sean physically performs at each district
+  // Structured self-improvement activities Mirror Sean physically performs (4 per district + Home Cabin!)
   const ACTIVITIES = {
+    // Health
     squat_rack: { id: 'squat_rack', pillarId: 'health', label: 'Squatting in power rack', minStage: 0 },
     hyrox_sled: { id: 'hyrox_sled', pillarId: 'health', label: 'Pushing Hyrox sled', minStage: 0 },
+    health_pullups: { id: 'health_pullups', pillarId: 'health', label: 'Strict pull-up sets', minStage: 1 },
+    health_rower: { id: 'health_rower', pillarId: 'health', label: 'Rowing 2k Hyrox intervals', minStage: 2 },
     track_run: { id: 'track_run', pillarId: 'health', label: 'Running 400m track laps', minStage: 5 },
+    // Golf
     golf_swing: { id: 'golf_swing', pillarId: 'golf', label: 'Grooving iron swings', minStage: 0 },
-    golf_putt: { id: 'golf_putt', pillarId: 'golf', label: 'Lag putting drills', minStage: 2 },
+    golf_putt: { id: 'golf_putt', pillarId: 'golf', label: 'Lag putting drills', minStage: 1 },
+    golf_bunker: { id: 'golf_bunker', pillarId: 'golf', label: 'Sand bunker wedge escapes', minStage: 2 },
+    golf_scorecard: { id: 'golf_scorecard', pillarId: 'golf', label: 'Reviewing round scorecard', minStage: 3 },
+    // Mind
+    viet_study: { id: 'viet_study', pillarId: 'mind', label: 'Studying Tiếng Việt', minStage: 0 },
+    tea_reading: { id: 'tea_reading', pillarId: 'mind', label: 'Reading over warm tea', minStage: 0 },
+    mind_koi: { id: 'mind_koi', pillarId: 'mind', label: 'Reflecting by the Koi pond', minStage: 2 },
+    mind_calligraphy: { id: 'mind_calligraphy', pillarId: 'mind', label: 'Vietnamese tone flashcards', minStage: 1 },
+    // Self-Expression / Create
     pc_coding: { id: 'pc_coding', pillarId: 'expression', label: 'Building AI at PC desk', minStage: 0 },
     art_easel: { id: 'art_easel', pillarId: 'expression', label: 'Painting at studio easel', minStage: 0 },
-    viet_study: { id: 'viet_study', pillarId: 'mind', label: 'Studying Tiếng Việt', minStage: 0 },
-    tea_reading: { id: 'tea_reading', pillarId: 'mind', label: 'Reading over warm tea', minStage: 1 },
+    exp_holo: { id: 'exp_holo', pillarId: 'expression', label: 'Debugging AI holo-board', minStage: 2 },
+    exp_sculpt: { id: 'exp_sculpt', pillarId: 'expression', label: 'Crafting creative prototype', minStage: 1 },
+    // Social & Emotion
     social_talk: { id: 'social_talk', pillarId: 'social', label: 'Speaking out & listening', minStage: 0 },
-    social_garden: { id: 'social_garden', pillarId: 'social', label: 'Tending courtyard flowers', minStage: 1 },
+    social_garden: { id: 'social_garden', pillarId: 'social', label: 'Tending courtyard flowers', minStage: 0 },
+    social_cafe: { id: 'social_cafe', pillarId: 'social', label: 'Unhurried café catch-up', minStage: 2 },
+    social_speak: { id: 'social_speak', pillarId: 'social', label: 'Speaking at open amphitheater', minStage: 3 },
+    // Adventure
     firepit_build: { id: 'firepit_build', pillarId: 'adventure', label: 'Building & stoking fire pit', minStage: 0 },
-    adventure_plan: { id: 'adventure_plan', pillarId: 'adventure', label: 'Charting next adventure', minStage: 2 },
-    sleeping: { id: 'sleeping', pillarId: 'home_bed', label: 'Sleeping · Recharging for tomorrow', minStage: 0 }
+    adventure_plan: { id: 'adventure_plan', pillarId: 'adventure', label: 'Charting next adventure', minStage: 0 },
+    adv_hammock: { id: 'adv_hammock', pillarId: 'adventure', label: 'String lights & deck rest', minStage: 2 },
+    adv_kayak: { id: 'adv_kayak', pillarId: 'adventure', label: 'Prepping kayak at the pier', minStage: 3 },
+    // Home Cabin
+    sleeping: { id: 'sleeping', pillarId: 'home_bed', label: 'Sleeping · Recharging for tomorrow', minStage: 0 },
+    cabin_journal: { id: 'cabin_journal', pillarId: 'home_bed', label: 'Writing daily cabin journal', minStage: 0 }
   };
+
+  // Authentic Vietnamese phrases-of-the-day for Mind Pavilion Notebook inspection
+  const VIETNAMESE_PHRASES = [
+    { vi: 'Một chút mỗi ngày', pron: 'moht choot moy ngai', en: 'A little bit every day' },
+    { vi: 'Cố lên nhé!', pron: 'koh len nyeh', en: 'Keep going / you got this!' },
+    { vi: 'Đừng sợ thất bại', pron: 'doong suh tut bai', en: "Don't be afraid to fail" },
+    { vi: 'Hôm nay bạn thế nào?', pron: 'hohm nay bahn teh now', en: 'How are you doing today?' },
+    { vi: 'Tôi đang học tiếng Việt', pron: 'toy dahng hok tee-eng vee-et', en: 'I am learning Vietnamese' },
+    { vi: 'Chậm mà chắc', pron: 'chum mah chahk', en: 'Slow and steady' },
+    { vi: 'Cà phê sữa đá', pron: 'kah feh soo-ah dah', en: 'Vietnamese iced coffee with condensed milk' },
+    { vi: 'Kiên trì là chìa khóa', pron: 'kee-en tree lah chee-ah kwah', en: 'Persistence is the key' },
+    { vi: 'Sống trọn từng khoảnh khắc', pron: 'sohng trohn toong kwahn kahk', en: 'Live every moment fully' },
+    { vi: 'Lắng nghe thật lòng', pron: 'lahng ngeh tut lohng', en: 'Listen with genuine heart' },
+    { vi: 'Hành trình vạn dặm', pron: 'hahn trinh vahn zahm', en: 'A journey of ten thousand miles' },
+    { vi: 'Làm hết sức mình', pron: 'lahm het sook ming', en: 'Give it your full effort' }
+  ];
+
+  // Varied-genre reading list Mirror Sean works through over the 370 days
+  const READING_LIST = [
+    'Meditations — Philosophy',
+    'The Making of the Atomic Bomb — History',
+    'Project Hail Mary — Sci-Fi',
+    'The Inner Game of Golf — Sports Psych',
+    'Outlive — Health Science',
+    'The Creative Act — Craft & Art',
+    'Endurance (Shackleton) — Adventure',
+    'The Sympathizer — Vietnamese Fiction',
+    'Thinking in Systems — Systems',
+    'Four Thousand Weeks — Time & Perspective',
+    'Range — Learning & Breadth',
+    'Dune — Sci-Fi',
+    'Vagabonding — Solo Travel',
+    'Atomic Habits — Discipline',
+    'A Short History of Nearly Everything — Science',
+    'Sapiens — History',
+    'The Art of Learning — Mastery',
+    'Can\'t Hurt Me — Endurance',
+    'The Design of Everyday Things — Design',
+    'Man\'s Search for Meaning — Philosophy',
+    'Greenlights — Memoir',
+    'The Obstacle Is the Way — Stoicism',
+    'Breath — Physiology',
+    'The Alchemist — Fiction'
+  ];
+
+  const AI_PROJECTS = [
+    'Personal Knowledge RAG Assistant',
+    'Golf Swing Tempo Video Analyzer',
+    'Vietnamese Tone Shadowing Coach',
+    'Hyrox Pacing & Split Predictor',
+    'Generative Isometric Pixel Sketcher',
+    'Daily Reflection Voice-to-Journal Agent',
+    'Local-First Autonomous Rival Sim',
+    'Smart Trip Itinerary & Packing Builder'
+  ];
+
+  function getDioramaArtifacts(zoneId, simState, ledgerEval) {
+    const day = simState.day;
+    const p = simState.pillars[zoneId];
+    const u = ledgerEval && ledgerEval.pillars ? ledgerEval.pillars[zoneId] : null;
+    const struggle = simState.activeStruggle && simState.activeStruggle.pillarId === zoneId ? simState.activeStruggle : null;
+
+    if (zoneId === 'health') {
+      const squatLbs = Math.round(185 + (p.pct / 100) * 95); // realistic 185 -> 280 lbs progression
+      return {
+        whiteboard: {
+          icon: '📋',
+          title: 'Hyrox & Strength Whiteboard',
+          subtitle: `Day ${day} / 370 · Health ${p.pct}%`,
+          body: `Mirror Sean logged ${p.metrics.workouts} workouts & ${(p.metrics.sledMeters / 1000).toFixed(1)}km of sled pushes. ` +
+            (p.metrics.hyroxDone ? 'Hyrox race: FINISHED! ' : 'Hyrox race prep: active block. ') +
+            (struggle ? `\n\n🌧️ Active note: "${struggle.title} — ${struggle.detail}"` : '\n\nNext focus: crisp barbell reps + aerobic engine.') +
+            (u ? `\n\nYour Ledger: ${u.summary} (${u.pct}%).` : '')
+        },
+        squat_rack: {
+          icon: '🏋️',
+          title: '4-Post Power Squat Rack',
+          subtitle: `Working top set: ~${squatLbs} lb`,
+          body: `Mirror Sean anchors his week right here in the steel rack — heavy compound lifts twice a week so his legs stay bullet-proof for Hyrox sled pushes and lunges.`
+        }
+      };
+    }
+
+    if (zoneId === 'golf') {
+      return {
+        scorecard: {
+          icon: '⛳',
+          title: 'Clubhouse Scorecard Board',
+          subtitle: `Avg ${p.metrics.avgScore} · Best ${p.metrics.bestScore}`,
+          body: `Mirror Sean has logged ${p.metrics.rounds} rounds & ${p.metrics.rangeSessions} range sessions. ` +
+            `Sub-90 milestone: ${p.metrics.sub90 ? 'UNLOCKED ✓' : 'In progress'} · Sub-85 milestone: ${p.metrics.sub85 ? 'UNLOCKED ✓' : 'In progress'}.` +
+            (struggle ? `\n\n🌧️ Slump note: "${struggle.title} — ${struggle.detail}"` : '') +
+            (u ? `\n\nYour Ledger: ${u.summary} (${u.pct}%).` : '')
+        },
+        range_mat: {
+          icon: '🏌️',
+          title: 'Driving Range & Wedge Mat',
+          subtitle: '60% Short Game · 40% Stock Tee Shot',
+          body: `Yellow ball basket stocked fresh. Scratch Sean (Earth-82) wrote on the mat border: "Boring fairways and crisp 80-yard wedges break 85."`
+        }
+      };
+    }
+
+    if (zoneId === 'mind') {
+      const phrase = VIETNAMESE_PHRASES[day % VIETNAMESE_PHRASES.length];
+      const finishedCount = Math.min(READING_LIST.length, p.metrics.books);
+      const recentBooks = finishedCount > 0
+        ? READING_LIST.slice(Math.max(0, finishedCount - 4), finishedCount).join(' · ')
+        : 'Currently reading: ' + READING_LIST[0];
+      return {
+        notebook: {
+          icon: '🇻🇳',
+          title: 'Vietnamese Study Notebook',
+          subtitle: `${p.metrics.vietHours}h studied · Phrase of Day ${day}`,
+          body: `"${phrase.vi}"\n(${phrase.pron})\nMeaning: "${phrase.en}"\n\n` +
+            (struggle ? `🌧️ Plateau note: ${struggle.detail}` : 'Daily rep: 20 minutes shadowing audio aloud.') +
+            (u ? `\n\nYour Ledger: ${u.summary} (${u.pct}%).` : '')
+        },
+        bookshelf: {
+          icon: '📚',
+          title: 'Varied-Genre Library Shelf',
+          subtitle: `${p.metrics.books} books finished · ${p.metrics.genres} genres`,
+          body: `${recentBooks}\n\nScholar Sean (Earth-44) keeps mixing history, sci-fi, philosophy, and craft so thinking never goes stale.`
+        }
+      };
+    }
+
+    if (zoneId === 'expression') {
+      const proj = AI_PROJECTS[Math.floor(day / 45) % AI_PROJECTS.length];
+      return {
+        computer: {
+          icon: '💻',
+          title: 'AI Builder Computer Terminal',
+          subtitle: `${p.metrics.aiBuilds} AI builds shipped · ${p.metrics.projectWeeks} active wks`,
+          body: `Current active build on screen:\n> ${proj}\n\n` +
+            (struggle ? `🌧️ Debug log: ${struggle.detail}` : 'Status: Shipping small working prototypes out loud every week.') +
+            (u ? `\n\nYour Ledger: ${u.summary} (${u.pct}%).` : '')
+        },
+        easel: {
+          icon: '🎨',
+          title: 'Studio Art Easel',
+          subtitle: `${p.metrics.creativePieces} creative pieces shared`,
+          body: `Fresh acrylic & digital studies pinned beside the desk. Architect Sean (Earth-99): "Make weird things out loud — none of this matters enough to hide them."`
+        }
+      };
+    }
+
+    if (zoneId === 'social') {
+      return {
+        guestbook: {
+          icon: '🌻',
+          title: 'Courtyard Guestbook & Café Board',
+          subtitle: `${p.metrics.meaningfulConvos} real convos · ${p.metrics.spokeUpMoments} spoke-up moments`,
+          body: `Pinned reminder from Elder Sean (Earth-12): "Ask the second question. Don't coast on polite autopilot — speak the honest thing."\n\n` +
+            (struggle ? `🌧️ Reflection: ${struggle.detail}` : 'Atmosphere: Unhurried coffee talks & genuine curiosity.') +
+            (u ? `\n\nYour Ledger: ${u.summary} (${u.pct}%).` : '')
+        },
+        flowers: {
+          icon: '🌼',
+          title: 'Marigold & Cosmos Flower Beds',
+          subtitle: 'Tended daily · Show up, slow down',
+          body: `Bright marigolds, cosmos, and lavender line the terracotta courtyard — watered every week Mirror Sean chooses connection over indifference.`
+        }
+      };
+    }
+
+    if (zoneId === 'adventure') {
+      return {
+        travel_map: {
+          icon: '🗺️',
+          title: 'Travel Map & Passport Board',
+          subtitle: `Solo Trip: ${p.metrics.soloStatus} · Victoria Trip: ${p.metrics.victoriaStatus}`,
+          body: `Backyard Fire Pit build: ${p.metrics.firePitPct}% complete · ${p.metrics.outings} adventure moments logged.\n\n` +
+            (struggle ? `🌧️ Snag log: ${struggle.detail}` : 'Pinned pins glowing across coast & mountains — Nomad Sean says book the dates before overthinking.') +
+            (u ? `\n\nYour Ledger: ${u.summary} (${u.pct}%).` : '')
+        },
+        firepit: {
+          icon: '🔥',
+          title: 'Backyard River-Stone Fire Pit',
+          subtitle: `Build progress: ${p.metrics.firePitPct}%`,
+          body: `Crackling embers under warm crisscrossing string lights. Tap again anytime to throw another log on and send sparks up into the sky!`
+        }
+      };
+    }
+
+    // Home Cabin
+    const diaryText = simState.isSleeping
+      ? `Day ${day} wrapped. Overall island progress at ${simState.overallPct}% (${simState.totalMilestonesUnlocked}/${simState.totalMilestonesPossible} builds). Getting a full 8 hours so tomorrow's work stays sharp.`
+      : simState.activeStruggle
+      ? `Day ${day} journal: Hit a wall in ${simState.activeStruggle.pillarId.toUpperCase()} — "${simState.activeStruggle.title}". ${simState.activeStruggle.tutorName} (${simState.activeStruggle.tutorUniverse}) reminded me: "${simState.activeStruggle.mentorLine}" Staying in the fight.`
+      : `Day ${day} journal: Steady bricks laid across the island (${simState.overallPct}% overall · ${simState.daysRemaining} days left). Don't wait for motivation — execute the plan and enjoy the ride.`;
+
+    return {
+      journal: {
+        icon: '📓',
+        title: `Mirror Sean's Nightstand Journal`,
+        subtitle: `Day ${day} / 370 · ${simState.dateStr}`,
+        body: diaryText
+      },
+      vision_board: {
+        icon: '🎯',
+        title: '2027 Cabin Vision Board',
+        subtitle: `Mirror ${simState.overallPct}% vs. You ${ledgerEval ? ledgerEval.overallPct : 0}%`,
+        body: `"${BIG_IDEA}"\n\nBuilds constructed: ${simState.totalMilestonesUnlocked} / ${simState.totalMilestonesPossible} · Struggles overcome: ${simState.strugglesOvercome} / ${simState.totalStruggles}.`
+      },
+      lamp: {
+        icon: '💡',
+        title: 'Cozy Bedside Lamp',
+        subtitle: 'Interactive Cabin Light',
+        body: 'Toggled Mirror Sean\'s warm amber bedside lamp!'
+      }
+    };
+  }
 
   function getActivitiesForPillar(pillarId, stage) {
     return Object.keys(ACTIVITIES)
@@ -968,6 +1201,7 @@
     HOME_BED_POS: HOME_BED_POS,
     ACTIVITIES: ACTIVITIES,
     getActivitiesForPillar: getActivitiesForPillar,
+    getDioramaArtifacts: getDioramaArtifacts,
     PILLARS: PILLARS,
     TUTORS: TUTORS,
     STRUGGLE_ARCS: STRUGGLE_ARCS,

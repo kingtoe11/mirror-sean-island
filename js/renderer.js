@@ -84,6 +84,7 @@
     this.particles = this._initParticles();
     this.stationHitboxes = [];
     this.tutorHitboxes = [];
+    this.homeBedHitbox = null;
     this.seanHitbox = null;
     this.lastSeanWorldPos = { x: 0, y: 0 };
 
@@ -607,6 +608,12 @@
         if (this.callbacks.onSelectMirrorSean) this.callbacks.onSelectMirrorSean();
         return;
       }
+    }
+
+    // Check Home Cabin & Bed
+    if (this.homeBedHitbox && Math.hypot(sx - this.homeBedHitbox.x, sy - this.homeBedHitbox.y) < this.homeBedHitbox.r) {
+      if (this.callbacks.onSelectHomeCabin) this.callbacks.onSelectHomeCabin();
+      return;
     }
 
     // Check Older-Sean Tutors
@@ -1930,6 +1937,10 @@
     const x = pos.x;
     const y = pos.y;
     const overallPct = sim ? sim.overallPct : 0;
+
+    // Register tap hitbox for Home Cabin so Sean can step inside the bedroom diorama!
+    const cabSp = this.worldToScreen(x, y - 16);
+    this.homeBedHitbox = { x: cabSp.x, y: cabSp.y, r: Math.max(32, 46 * this.cam.zoom) };
 
     // Warm Cedar Cabin Deck
     this._drawIsoPad(ctx, x, y, 56, 28, '#D49A62', '#8C582B', 7);
